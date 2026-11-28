@@ -1,0 +1,48 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # 1. Native API execution on Hostinger:
+  # Route all /api requests directly to api/index.php
+  RewriteCond %{REQUEST_URI} ^/api [NC]
+  RewriteRule ^api/(.*)$ api/index.php [QSA,L]
+  RewriteRule ^api$ api/index.php [QSA,L]
+
+  # 2. Also route bare backend API paths if called without /api prefix (prevents returning index.html)
+  RewriteCond %{REQUEST_URI} ^/(auth|settings|prospects|stats|portfolio|personal-ai|whatsapp|research|export)/ [NC]
+  RewriteRule ^(.*)$ api/index.php [QSA,L]
+
+  # 3. Allow existing physical files to be served directly (assets, images, scripts, etc.)
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+
+  # 4. Allow existing physical directories except /api
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteCond %{REQUEST_URI} !^/api [NC]
+  RewriteRule ^ - [L]
+
+  # 5. Prevent rewrite loop for index.html
+  RewriteRule ^index\.html$ - [L]
+
+  # 6. Rewrite all React client routes (e.g. /admin, /admin/*, /admin/Ai-Assistant, /preview, /portfolio) to index.html
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+# Prevent directory browsing
+Options -Indexes
+
+# Security Headers & Static Asset Caching
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set X-XSS-Protection "1; mode=block"
+
+  <FilesMatch "\.(js|css|png|jpg|jpeg|webp|gif|svg|ico|woff2|mp4)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
+
+# Gzip Compression
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css application/javascript application/json image/svg+xml
+</IfModule>

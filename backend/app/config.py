@@ -1,0 +1,84 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import List, Optional
+import os
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "AI Business Lead Research Agent"
+    VERSION: str = "2.0.0"
+    API_V1_PREFIX: str = "/api"
+    
+    # Database
+    DATABASE_URL: str = "sqlite+aiosqlite:///./leads.db"
+    
+    # Discovery & Verification API Keys (Optional - fallbacks provided)
+    GOOGLE_MAPS_API_KEY: Optional[str] = None
+    GEMINI_API_KEY: Optional[str] = None
+    SERPAPI_API_KEY: Optional[str] = None
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    
+    # Agent Runtime Controls
+    DEFAULT_DELAY_SECONDS: float = 1.0
+    REQUEST_TIMEOUT: float = 15.0
+    MAX_RETRIES: int = 3
+    DEFAULT_MIN_SCORE: int = 40
+    INCLUDE_SOCIAL_ONLY: bool = True
+    
+    # Strictness mode: "strict" requires multiple signals, "standard" requires negative web lookup
+    VERIFICATION_STRICTNESS: str = "strict"
+
+    # WhatsApp Automation & Contact Settings
+    WHATSAPP_AUTO_OUTREACH: bool = False
+    WHATSAPP_PROVIDER: str = "direct"  # direct (wa.me preview / simulated), meta_cloud_api, twilio, custom_gateway
+    WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None
+    WHATSAPP_ACCESS_TOKEN: Optional[str] = None
+    WHATSAPP_TWILIO_SID: Optional[str] = None
+    WHATSAPP_TWILIO_TOKEN: Optional[str] = None
+    WHATSAPP_TWILIO_FROM: Optional[str] = None
+    WHATSAPP_GATEWAY_URL: Optional[str] = None
+    WHATSAPP_GATEWAY_KEY: Optional[str] = None
+    WHATSAPP_DELAY_SECONDS: float = 8.0
+    WHATSAPP_CUSTOM_TEMPLATE: Optional[str] = None
+
+    # WhatsApp Webhook Verification & Security (Meta Cloud API)
+    WHATSAPP_VERIFY_TOKEN: str = "har_whatsapp_verify_token_2026"
+    WHATSAPP_APP_SECRET: Optional[str] = None
+    META_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
+    META_WEBHOOK_APP_SECRET: Optional[str] = None
+
+    # Groq AI Chatbot for WhatsApp Automation
+    GROQ_API_KEY: Optional[str] = None
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    WHATSAPP_CHATBOT_ENABLED: bool = True
+    WHATSAPP_CHATBOT_PERSONA: Optional[str] = None
+
+    # HAR Web Solutions Brand & Owner Identity
+    BUSINESS_NAME: str = "HAR Web Solutions"
+    BUSINESS_OWNER: str = "Hafiz Ahmad Raza"
+    OWNER_TITLES: str = "Senior Full-Stack AI Engineer, Autonomous Agent Architect & Digital Solutions Consultant"
+    WHATSAPP_AI_AGENT_API_KEY: Optional[str] = None
+    OWNER_AVAILABILITY: str = "Monday - Friday, 10:00 AM - 6:00 PM (GMT/EST flexible)"
+    GOOGLE_MEET_DEFAULT_LINK: str = "https://meet.google.com/wdw-gpfr-bez"
+    
+    # Authentication & Email Verification
+    AUTH_SECRET_KEY: str = "har_web_solutions_super_secret_auth_key_2026_secured"
+    AUTH_TOKEN_EXPIRE_HOURS: int = 168  # 7 days
+    
+    # Custom SMTP Email Server Settings
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+    SMTP_TLS: bool = True
+    
+    # CORS
+    CORS_ORIGINS: List[str] = ["*"]
+    
+    model_config = SettingsConfigDict(
+        env_file=(".env", "backend/.env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+settings = Settings()
+

@@ -1,0 +1,15 @@
+{
+  "specVersion": "0.91",
+  "host": {
+    "displayName": "HAR Web Solutions",
+    "identifier": "harwebsolutions.site"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:harwebsolutions.site:content:llms",
+      "displayName": "HAR Web Solutions AI Resource Summary",
+      "type": "text/markdown",
+      "url": "https://harwebsolutions.site/llms.txt"
+    }
+  ]
+}

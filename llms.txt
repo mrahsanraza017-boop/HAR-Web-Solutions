@@ -1,0 +1,16 @@
+# HAR Web Solutions
+
+> Digital Architecture & AI Automation Agency founded by Hafiz Ahmad Raza, offering Website Development from $80, Autonomous AI Agents, AI Chatbots, and AI Calling Voice Agents.
+
+## Core Pages
+- [Home](https://harwebsolutions.site/): Overview of services, capability pillars, and featured client outcomes.
+- [Services & Pricing](https://harwebsolutions.site/services): Website Development ($80-$380), AI Chatbots ($120-$360), Autonomous AI Agents ($180-$590), AI Calling Voice Agents ($250-$750), and bundle calculator.
+- [Projects & Video Demos](https://harwebsolutions.site/projects): Live deployed platforms and verified client case studies.
+- [Client Reviews](https://harwebsolutions.site/reviews): Verified testimonials and client ratings.
+- [About Founder](https://harwebsolutions.site/about): Hafiz Ahmad Raza's engineering background and technical architecture.
+- [Contact Us](https://harwebsolutions.site/contact): Direct inquiry form and WhatsApp connect (+923158699548).
+- [Book Strategy Call](https://harwebsolutions.site/book): Schedule a 15-minute Google Meet consultation.
+
+## Direct Contact
+- [WhatsApp Direct](https://wa.me/923158699548): Direct WhatsApp line (+923158699548).
+- [Support Email](mailto:support@harwebsolutions.site): Official support and project inquiries.

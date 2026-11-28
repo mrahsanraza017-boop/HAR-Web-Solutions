@@ -1,0 +1,43 @@
+# ==============================================================================
+# Caddy Production Configuration for HAR Web Solutions
+# Place in: /etc/caddy/Caddyfile
+# Caddy automatically provisions and renews Let's Encrypt SSL/TLS certificates!
+# ==============================================================================
+
+harwebsolutions.site, www.harwebsolutions.site {
+    # Static files from Vite build
+    root * /var/www/harwebsolutions/frontend/dist
+    file_server
+
+    # SPA Fallback
+    try_files {path} /index.html
+
+    # Static Assets Cache
+    @static {
+        path /assets/*
+    }
+    header @static Cache-Control "public, max-age=31536000, immutable"
+
+    # Reverse Proxy Backend APIs
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000 {
+            header_up Host {host}
+            header_up X-Real-IP {remote}
+            header_up X-Forwarded-For {remote}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # Reverse Proxy Meta WhatsApp Webhooks
+    handle /webhooks/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    # Live Voice & WebSockets
+    handle /socket.io/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    # Gzip & Zstandard compression
+    encode gzip zstd
+}

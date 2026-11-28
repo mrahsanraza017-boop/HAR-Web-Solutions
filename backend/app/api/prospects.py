@@ -1,0 +1,101 @@
+from fastapi import APIRouter, Depends, Query, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_, or_, desc, func, delete
+from sqlalchemy.orm import selectinload
+from typing import List, Optional
+
+from app.database import get_db
+from app.models import Business, VerificationEvidence
+from app.schemas import BusinessResponse
+
+router = APIRouter(prefix="/prospects", tags=["Prospects"])
+
+@router.get("", response_model=dict)
+async def list_prospects(
+    db: AsyncSession = Depends(get_db),
+    country_code: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
+    tier: Optional[str] = Query(None),
+    website_status: Optional[str] = Query(None),
+    min_score: Optional[int] = Query(None),
+    search: Optional[str] = Query(None),
+    qualified_only: bool = Query(True),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100)
+):
+    query = select(Business).options(selectinload(Business.evidence))
+    count_query = select(func.count(Business.id))
+    filters = []
+
+    if qualified_only:
+        filters.append(Business.is_qualified == True)
+    if country_code:
+        filters.append(Business.country_code == country_code.upper())
+    if category_id:
+        filters.append(Business.category_id == category_id)
+    if tier:
+        filters.append(Business.qualification_tier == tier.upper())
+    if website_status:
+        filters.append(Business.website_status == website_status.upper())
+    if min_score is not None:
+        filters.append(Business.lead_score >= min_score)
+    if search:
+        search_pattern = f"%{search.strip()}%"
+        filters.append(or_(
+            Business.name.ilike(search_pattern),
+            Business.city.ilike(search_pattern),
+            Business.address.ilike(search_pattern),
+            Business.phone.ilike(search_pattern)
+        ))
+
+    if filters:
+        query = query.where(and_(*filters))
+        count_query = count_query.where(and_(*filters))
+
+    # Total count
+    total_res = await db.execute(count_query)
+    total_items = total_res.scalar_one()
+
+    # Pagination & Ordering
+    offset = (page - 1) * page_size
+    query = query.order_by(desc(Business.lead_score), desc(Business.created_at)).offset(offset).limit(page_size)
+    
+    result = await db.execute(query)
+    items = result.scalars().all()
+
+    return {
+        "items": [BusinessResponse.model_validate(b) for b in items],
+        "total": total_items,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": (total_items + page_size - 1) // page_size if total_items > 0 else 1
+    }
+
+@router.delete("/clear-all")
+async def clear_all_prospects(db: AsyncSession = Depends(get_db)):
+    """Delete all leads and associated evidence from database."""
+    await db.execute(delete(VerificationEvidence))
+    await db.execute(delete(Business))
+    await db.commit()
+    return {"status": "success", "message": "All business leads deleted successfully"}
+
+@router.get("/{prospect_id}", response_model=BusinessResponse)
+async def get_prospect_detail(prospect_id: int, db: AsyncSession = Depends(get_db)):
+    query = select(Business).options(selectinload(Business.evidence)).where(Business.id == prospect_id)
+    result = await db.execute(query)
+    business = result.scalar_one_or_none()
+    if not business:
+        raise HTTPException(status_code=404, detail="Prospect not found")
+    return BusinessResponse.model_validate(business)
+
+@router.delete("/{prospect_id}")
+async def delete_prospect(prospect_id: int, db: AsyncSession = Depends(get_db)):
+    query = select(Business).where(Business.id == prospect_id)
+    result = await db.execute(query)
+    business = result.scalar_one_or_none()
+    if not business:
+        raise HTTPException(status_code=404, detail="Prospect not found")
+    await db.delete(business)
+    await db.commit()
+    return {"status": "deleted", "id": prospect_id}
+

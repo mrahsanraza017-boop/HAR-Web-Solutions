@@ -1,0 +1,188 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-950 text-slate-100 transition-colors duration-300;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* ========================================================
+   LIGHT (WHITE) MODE STYLES & OVERRIDES
+   Automatically active when html has class 'light'
+   ======================================================== */
+html.light {
+  color-scheme: light;
+}
+
+html.light body {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* Root containers & page backgrounds */
+html.light .min-h-screen.bg-slate-950 {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* Light Mode Background Overrides */
+html.light .bg-slate-950 {
+  background-color: #ffffff !important;
+}
+html.light .bg-slate-950\/80,
+html.light .bg-slate-950\/90,
+html.light .bg-slate-950\/60,
+html.light .bg-slate-950\/70,
+html.light .bg-slate-950\/40 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+
+html.light .bg-slate-900 {
+  background-color: #f1f5f9 !important;
+}
+html.light .bg-slate-900\/60,
+html.light .bg-slate-900\/70,
+html.light .bg-slate-900\/80,
+html.light .bg-slate-900\/90,
+html.light .bg-slate-900\/95 {
+  background-color: rgba(241, 245, 249, 0.9) !important;
+}
+
+html.light .bg-slate-850,
+html.light .bg-slate-800 {
+  background-color: #e2e8f0 !important;
+}
+html.light .bg-slate-800\/80,
+html.light .bg-slate-800\/70 {
+  background-color: rgba(226, 232, 240, 0.85) !important;
+}
+
+/* Light Mode Borders */
+html.light .border-slate-800,
+html.light .border-slate-800\/80,
+html.light .border-slate-800\/90,
+html.light .border-slate-850,
+html.light .border-slate-900,
+html.light .border-slate-700 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Light Mode Headings & Text */
+html.light .text-white:not([class*="bg-gradient"]):not([class*="bg-blue"]):not([class*="bg-orange"]) {
+  color: #0f172a !important;
+}
+html.light .text-slate-100 {
+  color: #1e293b !important;
+}
+html.light .text-slate-200 {
+  color: #334155 !important;
+}
+html.light .text-slate-300 {
+  color: #475569 !important;
+}
+html.light .text-slate-400 {
+  color: #64748b !important;
+}
+html.light .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+/* Ensure bright contrast on buttons and badges */
+html.light button.bg-gradient-to-r.from-blue-600,
+html.light button.bg-gradient-to-r.from-blue-600 * {
+  color: #ffffff !important;
+}
+
+html.light button.bg-gradient-to-r.from-amber-400,
+html.light button.bg-gradient-to-r.from-amber-400 * {
+  color: #020617 !important;
+}
+
+html.light .text-slate-950 {
+  color: #020617 !important;
+}
+
+/* Explicit Header White Background */
+header .rounded-full.bg-white\/95,
+header div.rounded-full {
+  background-color: rgba(255, 255, 255, 0.97) !important;
+  border-color: rgba(226, 232, 240, 0.95) !important;
+  box-shadow: 0 12px 35px -8px rgba(0, 0, 0, 0.12), 0 4px 10px -2px rgba(0, 0, 0, 0.05) !important;
+}
+header nav {
+  background-color: #f1f5f9 !important;
+  border-color: #e2e8f0 !important;
+}
+header nav button:not([class*="bg-gradient-to-r"]) {
+  color: #334155 !important;
+}
+header nav button:not([class*="bg-gradient-to-r"]):hover {
+  color: #2563eb !important;
+  background-color: #ffffff !important;
+}
+
+/* Light Mode Floating Navbar Capsule */
+html.light header .rounded-full.bg-slate-900\/90 {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 12px 35px -8px rgba(0, 0, 0, 0.12), 0 4px 10px -2px rgba(0, 0, 0, 0.05) !important;
+  border-color: rgba(226, 232, 240, 0.95) !important;
+}
+
+html.light header nav.bg-slate-950\/80 {
+  background-color: #f1f5f9 !important;
+  border-color: #e2e8f0 !important;
+}
+
+/* Light Mode Form Elements */
+html.light input,
+html.light textarea,
+html.light select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+html.light input:focus,
+html.light textarea:focus,
+html.light select:focus {
+  border-color: #2563eb !important;
+  background-color: #ffffff !important;
+}
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Light Mode Radial Glows */
+html.light [class*="radial-gradient"] {
+  opacity: 0.25 !important;
+}
+
+/* Light Mode Scrollbars */
+html.light ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html.light ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+

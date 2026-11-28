@@ -1,0 +1,15 @@
+[Unit]
+Description=HAR Web Solutions Backend API & AI Agent Engine
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/harwebsolutions
+ExecStart=/var/www/harwebsolutions/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir backend --workers 4 --proxy-headers --forwarded-allow-ips='*'
+Restart=always
+RestartSec=3
+EnvironmentFile=/var/www/harwebsolutions/backend/.env
+
+[Install]
+WantedBy=multi-user.target
