@@ -14,6 +14,7 @@ const AboutPage = lazy(() => import('./pages/AboutPage'));
 const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage'));
 const BookingPage = lazy(() => import('./pages/BookingPage'));
 const ContactPage = lazy(() => import('./pages/ContactPage'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
 
 export default function PortfolioPage() {
   // Theme state: 'dark' | 'light'
@@ -110,7 +111,7 @@ export default function PortfolioPage() {
   };
 
   // Parse initial page from clean pathname (e.g. /services, /projects), normalizing any legacy #/hash
-  const validPages = ['home', 'services', 'projects', 'reviews', 'about', 'portal', 'book', 'contact'];
+  const validPages = ['home', 'services', 'projects', 'reviews', 'about', 'portal', 'book', 'contact', 'terms'];
 
   const getPageFromLocation = () => {
     const hash = window.location.hash;
@@ -217,6 +218,12 @@ export default function PortfolioPage() {
           <ContactPage 
             pageData={pagesData.contact}
             globalData={pagesData.global}
+            onNavigate={handleNavigate} 
+          />
+        );
+      case 'terms':
+        return (
+          <TermsPage 
             onNavigate={handleNavigate} 
           />
         );

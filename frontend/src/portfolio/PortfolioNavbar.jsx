@@ -46,11 +46,12 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
   const isPortalActive = currentPage === 'portal';
 
   return (
-    // Header positioned cleanly from the top with responsive, non-overlapping flex layout
-    <header className="sticky top-3 sm:top-5 z-50 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-all">
-      <div className="flex items-center justify-between gap-2 sm:gap-4 w-full">
+    // Full-width backdrop sticky header ensuring zero background bleed-through or overlapping
+    <header className="sticky top-0 z-50 w-full bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/70 shadow-lg shadow-black/30 transition-all">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-4 w-full">
         
-        {/* 1. TOP LEFT: Brand Logo OUTSIDE the Button-like Header (Big & Prominent) */}
+        {/* 1. TOP LEFT: Brand Logo (Big & Prominent) */}
         <button 
           type="button"
           onClick={() => handleLinkClick('home')} 
@@ -145,8 +146,8 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
               isPortalActive
                 ? 'bg-blue-600 text-white border-blue-500 shadow-md ring-2 ring-blue-400/40'
                 : isClientLoggedIn
-                  ? 'bg-white text-emerald-600 border-emerald-400 shadow-sm'
-                  : 'bg-white text-slate-700 border-slate-200 shadow-sm'
+                  ? 'bg-slate-900 text-emerald-400 border-emerald-500/50 shadow-sm'
+                  : 'bg-slate-900/90 text-slate-200 border-slate-700/80 hover:border-slate-600 shadow-sm'
             }`}
           >
             <div className="relative flex items-center justify-center">
@@ -167,7 +168,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
 
           <button
             onClick={() => handleLinkClick('book')}
-            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-xs font-black shadow-md shadow-orange-500/20 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-xs font-black shadow-md shadow-orange-500/20 cursor-pointer hover:scale-105 transition-transform"
           >
             Book
           </button>
@@ -176,7 +177,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="p-2 rounded-full bg-white/95 border border-slate-200/90 shadow-md text-slate-700 hover:text-slate-900 cursor-pointer"
+            className="p-2 rounded-full bg-slate-900/90 border border-slate-700/80 shadow-md text-slate-200 hover:text-white hover:border-slate-600 cursor-pointer transition-colors"
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
@@ -186,19 +187,19 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
 
       {/* Mobile Drawer (Floating Island) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden mt-2 bg-white/98 border border-slate-200/90 rounded-3xl p-4 space-y-2 backdrop-blur-3xl shadow-2xl shadow-slate-900/15">
+        <div className="lg:hidden mt-2 bg-slate-900/95 border border-slate-800 rounded-3xl p-4 space-y-2 backdrop-blur-3xl shadow-2xl shadow-black/60">
           {navLinks.map((link) => (
             <button
               key={link.id}
               onClick={() => handleLinkClick(link.id)}
               className={`w-full flex items-center justify-between p-3 rounded-2xl text-xs font-bold transition-all ${
                 currentPage === link.id
-                  ? 'bg-gradient-to-r from-blue-600/20 to-indigo-600/20 text-blue-700 border border-blue-500/30'
-                  : 'text-slate-700 hover:bg-slate-100'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
               <span>{link.label}</span>
-              <ChevronRight className="w-4 h-4 text-slate-500" />
+              <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
           ))}
 
@@ -208,7 +209,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
             className={`w-full flex items-center justify-between p-3 rounded-2xl text-xs font-bold transition-all ${
               isPortalActive
                 ? 'bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                : 'bg-slate-800/80 text-slate-200 hover:bg-slate-800'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -217,10 +218,10 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
               </div>
               <span>{isClientLoggedIn ? `Client Portal (${clientUser?.name || 'Account'})` : 'Client Portal / Profile'}</span>
             </div>
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </button>
 
-          <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
+          <div className="pt-2 border-t border-slate-800 flex flex-col gap-2">
             <button
               onClick={() => handleLinkClick('book')}
               className="w-full py-3 rounded-full text-xs font-black text-center bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 cursor-pointer shadow-md shadow-orange-500/20"
@@ -230,6 +231,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
           </div>
         </div>
       )}
+      </div>
     </header>
   );
 }

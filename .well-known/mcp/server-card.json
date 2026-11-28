@@ -1,0 +1,21 @@
+{
+  "name": "HAR Web Solutions AI Concierge",
+  "version": "1.0.0",
+  "description": "Public services catalog, strategy call scheduling, and AI support concierge for HAR Web Solutions.",
+  "endpoint": "https://harwebsolutions.site/api/portfolio/chat",
+  "capabilities": {
+    "tools": true,
+    "resources": true,
+    "prompts": false
+  },
+  "tools": [
+    {
+      "name": "navigate_page",
+      "description": "Navigate to home, services, projects, reviews, about, portal, book, contact, or terms."
+    },
+    {
+      "name": "get_services_overview",
+      "description": "Retrieve core services, starting prices ($80+), and bundle discounts."
+    }
+  ]
+}

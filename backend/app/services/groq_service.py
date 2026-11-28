@@ -30,6 +30,8 @@ def normalize_groq_model(model: Optional[str]) -> str:
     m = (model or settings.GROQ_MODEL or "llama-3.3-70b-versatile").strip()
     if m in ["llama-3.1-8b-instant", "llama-3-8b-instant", "llama3.1-8b-instant", "llama-3.1-70b-versatile"]:
         return "llama-3.3-70b-versatile"
+    if any(k in m.lower() for k in ["whisper", "tts", "guard", "playai"]) or m == "openai/gpt-oss-20b" or not m:
+        return "llama-3.3-70b-versatile"
     return m
 
 def resolve_active_ai_key(api_key: Optional[str] = None) -> Tuple[Optional[str], str]:

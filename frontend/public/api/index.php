@@ -806,7 +806,7 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && $method =
     $groq_key = get_sys_config($db, 'groq_api_key', '') ?: get_environment_config('GROQ_API_KEY') ?: $active_ai_key;
     $wa_ai_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '') ?: get_environment_config('WHATSAPP_AI_AGENT_API_KEY') ?: $active_ai_key;
     $groq_model = get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile');
-    if ($groq_model === 'openai/gpt-oss-20b') {
+    if (empty($groq_model) || $groq_model === 'openai/gpt-oss-20b' || stripos($groq_model, 'whisper') !== false || stripos($groq_model, 'tts') !== false || stripos($groq_model, 'guard') !== false) {
         $groq_model = 'llama-3.3-70b-versatile';
     }
     $gmaps_key = get_sys_config($db, 'google_maps_api_key', 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI');
@@ -882,6 +882,11 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
                 if ($val === '' && in_array($k, ['google_maps_api_key', 'gemini_api_key', 'groq_api_key', 'whatsapp_ai_agent_api_key', 'whatsapp_access_token', 'whatsapp_twilio_token', 'smtp_password'], true)) {
                     continue;
                 }
+                if ($k === 'groq_model') {
+                    if (empty($val) || $val === 'openai/gpt-oss-20b' || stripos($val, 'whisper') !== false || stripos($val, 'tts') !== false || stripos($val, 'guard') !== false) {
+                        $val = 'llama-3.3-70b-versatile';
+                    }
+                }
                 set_sys_config($db, $k, $val);
                 if ($k === 'whatsapp_ai_agent_api_key' && !empty($val) && empty($body['groq_api_key'])) {
                     set_sys_config($db, 'groq_api_key', $val);
@@ -917,7 +922,7 @@ if (($sub_path === 'settings/test-groq' || $sub_path === 'settings/test-whatsapp
         $key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '');
     }
     $model = trim($body['groq_model'] ?? get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile'));
-    if ($model === 'openai/gpt-oss-20b') {
+    if (empty($model) || $model === 'openai/gpt-oss-20b' || stripos($model, 'whisper') !== false || stripos($model, 'tts') !== false || stripos($model, 'guard') !== false) {
         $model = 'llama-3.3-70b-versatile';
     }
 

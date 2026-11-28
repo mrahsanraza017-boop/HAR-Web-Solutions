@@ -146,12 +146,13 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
           <div className="space-y-3">
             <h2 className="text-xs font-bold text-white uppercase tracking-wider">Quick Navigation</h2>
             <ul className="space-y-2 text-xs">
-              <li><button onClick={() => onNavigate('projects')} className="hover:text-blue-300 cursor-pointer">Projects & Video Demos</button></li>
-              <li><button onClick={() => onNavigate('reviews')} className="hover:text-blue-300 cursor-pointer">Client Testimonials</button></li>
-              <li><button onClick={() => onNavigate('about')} className="hover:text-blue-300 cursor-pointer">About Hafiz Ahmad Raza</button></li>
-              <li><button onClick={() => onNavigate('portal')} className="hover:text-blue-300 cursor-pointer">Client Portal Login</button></li>
-              <li><button onClick={() => onNavigate('contact')} className="hover:text-blue-300 cursor-pointer">Contact Us</button></li>
-              <li><button onClick={() => onNavigate('book')} className="text-orange-400 font-semibold hover:text-orange-300 cursor-pointer">Book Strategy Call</button></li>
+              <li><a href="/projects" onClick={(e) => { e.preventDefault(); onNavigate('projects'); }} className="hover:text-blue-300 cursor-pointer">Projects &amp; Video Demos</a></li>
+              <li><a href="/reviews" onClick={(e) => { e.preventDefault(); onNavigate('reviews'); }} className="hover:text-blue-300 cursor-pointer">Client Testimonials</a></li>
+              <li><a href="/about" onClick={(e) => { e.preventDefault(); onNavigate('about'); }} className="hover:text-blue-300 cursor-pointer">About Hafiz Ahmad Raza</a></li>
+              <li><a href="/portal" onClick={(e) => { e.preventDefault(); onNavigate('portal'); }} className="hover:text-blue-300 cursor-pointer">Client Portal Login</a></li>
+              <li><a href="/contact" onClick={(e) => { e.preventDefault(); onNavigate('contact'); }} className="hover:text-blue-300 cursor-pointer">Contact Us</a></li>
+              <li><a href="/terms" onClick={(e) => { e.preventDefault(); onNavigate('terms'); }} className="hover:text-blue-300 cursor-pointer">Terms &amp; Privacy</a></li>
+              <li><a href="/book" onClick={(e) => { e.preventDefault(); onNavigate('book'); }} className="text-orange-400 font-semibold hover:text-orange-300 cursor-pointer">Book Strategy Call</a></li>
             </ul>
           </div>
 

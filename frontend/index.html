@@ -7,6 +7,9 @@
     <meta name="description" content="HAR Web Solutions by Hafiz Ahmad Raza — High-converting Website Development starting from $80, Autonomous AI Agents, Omnichannel AI Chatbots, and 24/7 AI Calling Voice Agents." />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <link rel="canonical" href="https://harwebsolutions.site/" />
+    <link rel="alternate" type="text/markdown" href="https://harwebsolutions.site/llms.txt" />
+    <link rel="ard" href="https://harwebsolutions.site/.well-known/ard.json" />
+    <link rel="describedby" type="application/json" href="https://harwebsolutions.site/.well-known/mcp/server-card.json" />
 
     <!-- Open Graph / Social Meta -->
     <meta property="og:type" content="website" />
@@ -34,29 +37,119 @@
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" />
     </noscript>
 
-    <!-- Structured Data for Search Engines & AI Agents -->
+    <!-- Structured Data Graph for Search Engines & AI Agents -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "ProfessionalService",
-        "name": "HAR Web Solutions",
-        "url": "https://harwebsolutions.site/",
-        "logo": "https://harwebsolutions.site/har-logo.png",
-        "description": "Digital architecture and AI automation agency founded by Hafiz Ahmad Raza specializing in Website Development from $80, Autonomous AI Agents, AI Chatbots, and AI Calling Voice Agents.",
-        "founder": {
-          "@type": "Person",
-          "name": "Hafiz Ahmad Raza"
-        },
-        "telephone": "+923158699548",
-        "priceRange": "$80 - $750",
-        "sameAs": [
-          "https://wa.me/923158699548"
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://harwebsolutions.site/#organization",
+            "name": "HAR Web Solutions",
+            "url": "https://harwebsolutions.site/",
+            "logo": "https://harwebsolutions.site/har-logo.png",
+            "description": "Digital architecture and AI automation agency founded by Hafiz Ahmad Raza specializing in Website Development from $80, Autonomous AI Agents, AI Chatbots, and AI Calling Voice Agents.",
+            "founder": {
+              "@type": "Person",
+              "name": "Hafiz Ahmad Raza"
+            },
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "telephone": "+923158699548",
+              "email": "support@harwebsolutions.site",
+              "contactType": "sales"
+            },
+            "sameAs": [
+              "https://wa.me/923158699548"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://harwebsolutions.site/#website",
+            "url": "https://harwebsolutions.site/",
+            "name": "HAR Web Solutions",
+            "publisher": { "@id": "https://harwebsolutions.site/#organization" }
+          },
+          {
+            "@type": "ProfessionalService",
+            "@id": "https://harwebsolutions.site/#service-business",
+            "name": "HAR Web Solutions",
+            "url": "https://harwebsolutions.site/",
+            "image": "https://harwebsolutions.site/har-logo.png",
+            "telephone": "+923158699548",
+            "priceRange": "$80 - $750",
+            "parentOrganization": { "@id": "https://harwebsolutions.site/#organization" }
+          },
+          {
+            "@type": "Service",
+            "name": "Website Development",
+            "provider": { "@id": "https://harwebsolutions.site/#organization" },
+            "description": "Mobile-responsive, high-speed websites starting from $80 (excluding hosting).",
+            "offers": {
+              "@type": "Offer",
+              "price": "80",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "Service",
+            "name": "AI Chatbots & Autonomous AI Agents",
+            "provider": { "@id": "https://harwebsolutions.site/#organization" },
+            "description": "24/7 AI sales chatbots ($120-$360), autonomous AI research agents ($180-$590), and AI calling voice agents ($250-$750).",
+            "offers": {
+              "@type": "Offer",
+              "price": "120",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Do your website development packages include hosting?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No, all website development plans starting from $80 exclude hosting fees so clients maintain 100% ownership of their domain and hosting account."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does the Multi-Service Bundle Discount work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Combining 2 services gives 10% off, 3 services gives 15% off, and all 4 services gives 25% off automatically."
+                }
+              }
+            ]
+          }
         ]
       }
     </script>
   </head>
   <body class="bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] antialiased selection:bg-emerald-500 selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <header>
+        <nav aria-label="Main navigation">
+          <a href="/">Home</a>
+          <a href="/services">Services</a>
+          <a href="/projects">Projects</a>
+          <a href="/reviews">Reviews</a>
+          <a href="/about">About</a>
+          <a href="/contact">Contact</a>
+          <a href="/terms">Terms &amp; Privacy</a>
+        </nav>
+      </header>
+      <main>
+        <h1>HAR Web Solutions — Website Development ($80+) &amp; AI Automation Agency</h1>
+        <p>Founded by Hafiz Ahmad Raza. High-converting Website Development starting from $80, Autonomous AI Agents, AI Chatbots, and 24/7 AI Calling Voice Agents.</p>
+      </main>
+      <footer>
+        <a href="/about">About Us</a>
+        <a href="/contact">Contact Us</a>
+        <a href="/terms">Terms of Service &amp; Privacy Policy</a>
+      </footer>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

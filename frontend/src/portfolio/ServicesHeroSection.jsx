@@ -91,7 +91,7 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
   ];
 
   return (
-    <section className="relative overflow-hidden pt-8 pb-16 lg:pt-16 lg:pb-24 border-b border-slate-800/80">
+    <section className="relative overflow-hidden pt-10 sm:pt-12 pb-16 lg:pt-16 lg:pb-24 border-b border-slate-800/80">
       
       {/* 1. Cinematic 3D Services Background Image */}
       <div className="absolute inset-0 -z-20 overflow-hidden pointer-events-none" aria-hidden="true">

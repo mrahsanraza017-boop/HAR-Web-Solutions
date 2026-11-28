@@ -1,14 +1,34 @@
 {
-  "specVersion": "0.91",
+  "specVersion": "1.0",
   "host": {
     "displayName": "HAR Web Solutions",
-    "identifier": "harwebsolutions.site"
+    "identifier": "harwebsolutions.site",
+    "documentationUrl": "https://harwebsolutions.site/llms.txt",
+    "logoUrl": "https://harwebsolutions.site/har-logo.png"
   },
   "entries": [
     {
+      "identifier": "urn:air:harwebsolutions.site:mcp:har-mcp-server",
+      "displayName": "HAR Web Solutions MCP Server",
+      "type": "application/mcp-server-card+json",
+      "description": "Model Context Protocol (MCP) server card providing discoverable tools for web development and AI automation services.",
+      "representativeQueries": [
+        "what are the web development packages and pricing",
+        "book an AI consultation or strategy call with Hafiz Ahmad Raza",
+        "what AI agent and chatbot solutions are available"
+      ],
+      "url": "https://harwebsolutions.site/.well-known/mcp/server-card.json"
+    },
+    {
       "identifier": "urn:air:harwebsolutions.site:content:llms",
-      "displayName": "HAR Web Solutions AI Resource Summary",
+      "displayName": "HAR Web Solutions LLM Guidance",
       "type": "text/markdown",
+      "description": "Machine-readable site overview, service catalog, and direct contact details for AI agents.",
+      "representativeQueries": [
+        "HAR Web Solutions company overview and services",
+        "hire Hafiz Ahmad Raza web developer",
+        "custom AI voice agents and web development pricing"
+      ],
       "url": "https://harwebsolutions.site/llms.txt"
     }
   ]
