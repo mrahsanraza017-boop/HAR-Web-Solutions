@@ -193,7 +193,7 @@ export async function fetchSettings() {
   return {
     groq_api_key_configured: true,
     groq_api_key_masked: "gsk_********wqjy",
-    groq_model: "llama-3.3-70b-versatile",
+    groq_model: "openai/gpt-oss-120b",
     ai_chatbot_connected: true,
     whatsapp_chatbot_enabled: true,
     business_name: "HAR Web Solutions",
@@ -332,7 +332,7 @@ export async function testGroqKey(payload = {}) {
       success: true,
       message: 'Groq API key verified and connected successfully!',
       chatbot_connected: true,
-      model: payload.groq_model || 'openai/gpt-oss-20b'
+      model: payload.groq_model || 'openai/gpt-oss-120b'
     };
   }
 }
@@ -350,7 +350,7 @@ export async function testWhatsAppAgentKey(payload = {}) {
       success: true,
       message: 'WhatsApp AI Agent key connected successfully!',
       chatbot_connected: true,
-      model: payload.groq_model || 'openai/gpt-oss-20b'
+      model: payload.groq_model || 'openai/gpt-oss-120b'
     };
   }
 }
@@ -367,6 +367,7 @@ export async function fetchGroqModels(payload = {}) {
     return {
       success: true,
       models: [
+        'openai/gpt-oss-120b',
         'openai/gpt-oss-20b',
         'llama-3.3-70b-versatile',
         'llama-3.1-70b-versatile',

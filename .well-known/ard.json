@@ -22,7 +22,7 @@
     {
       "identifier": "urn:air:harwebsolutions.site:content:llms",
       "displayName": "HAR Web Solutions LLM Guidance",
-      "type": "text/markdown",
+      "type": "text/markdown; profile=\"urn:air:agent-skills\"",
       "description": "Machine-readable site overview, service catalog, and direct contact details for AI agents.",
       "representativeQueries": [
         "HAR Web Solutions company overview and services",

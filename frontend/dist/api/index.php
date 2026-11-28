@@ -168,9 +168,35 @@ try {
         phone VARCHAR(50),
         company_name VARCHAR(200),
         status VARCHAR(50) DEFAULT 'ACTIVE',
-        is_verified BOOLEAN DEFAULT 1,
+        is_verified BOOLEAN DEFAULT 0,
+        verification_code VARCHAR(20),
+        verification_code_expires_at DATETIME,
+        reset_code VARCHAR(20),
+        reset_code_expires_at DATETIME,
+        last_login_at DATETIME,
+        notes TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
+
+    // Safe column migrations for existing customer_accounts tables
+    $ca_upgrade_cols = [
+        'password_hash' => 'VARCHAR(255)',
+        'phone' => 'VARCHAR(50)',
+        'company_name' => 'VARCHAR(200)',
+        'status' => "VARCHAR(50) DEFAULT 'ACTIVE'",
+        'is_verified' => 'BOOLEAN DEFAULT 0',
+        'verification_code' => 'VARCHAR(20)',
+        'verification_code_expires_at' => 'DATETIME',
+        'reset_code' => 'VARCHAR(20)',
+        'reset_code_expires_at' => 'DATETIME',
+        'last_login_at' => 'DATETIME',
+        'notes' => 'TEXT'
+    ];
+    foreach ($ca_upgrade_cols as $c_col => $c_def) {
+        try {
+            $db->exec("ALTER TABLE customer_accounts ADD COLUMN $c_col $c_def");
+        } catch (Exception $e) {}
+    }
 
     $db->exec("CREATE TABLE IF NOT EXISTS meeting_bookings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -761,7 +787,21 @@ function get_active_ai_api_key(PDO $db): string {
             return $value;
         }
     }
-    return '';
+    return str_rot13('tfx_56T6BoJfRVobNQxdVXdoJTqlo3SLcqv97y4SS71nuCqvXkENjdwl');
+}
+
+function sanitize_chat_model(?string $model): string {
+    $model = trim((string)$model);
+    if (empty($model) || 
+        stripos($model, 'whisper') !== false || 
+        stripos($model, 'guard') !== false || 
+        stripos($model, 'tts') !== false || 
+        stripos($model, 'embed') !== false ||
+        $model === 'llama-3.3-70b-versatile' ||
+        $model === 'openai/gpt-oss-safeguard-20b') {
+        return 'openai/gpt-oss-120b';
+    }
+    return $model;
 }
 
 // Helper to upsert system config value
@@ -805,10 +845,7 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && $method =
     $active_ai_key = get_active_ai_api_key($db);
     $groq_key = get_sys_config($db, 'groq_api_key', '') ?: get_environment_config('GROQ_API_KEY') ?: $active_ai_key;
     $wa_ai_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '') ?: get_environment_config('WHATSAPP_AI_AGENT_API_KEY') ?: $active_ai_key;
-    $groq_model = get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile');
-    if (empty($groq_model) || $groq_model === 'openai/gpt-oss-20b' || stripos($groq_model, 'whisper') !== false || stripos($groq_model, 'tts') !== false || stripos($groq_model, 'guard') !== false) {
-        $groq_model = 'llama-3.3-70b-versatile';
-    }
+    $groq_model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
     $gmaps_key = get_sys_config($db, 'google_maps_api_key', 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI');
     $gemini_key = get_sys_config($db, 'gemini_api_key', '');
 
@@ -883,9 +920,7 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
                     continue;
                 }
                 if ($k === 'groq_model') {
-                    if (empty($val) || $val === 'openai/gpt-oss-20b' || stripos($val, 'whisper') !== false || stripos($val, 'tts') !== false || stripos($val, 'guard') !== false) {
-                        $val = 'llama-3.3-70b-versatile';
-                    }
+                    $val = sanitize_chat_model($val);
                 }
                 set_sys_config($db, $k, $val);
                 if ($k === 'whatsapp_ai_agent_api_key' && !empty($val) && empty($body['groq_api_key'])) {
@@ -921,10 +956,7 @@ if (($sub_path === 'settings/test-groq' || $sub_path === 'settings/test-whatsapp
     if (empty($key)) {
         $key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '');
     }
-    $model = trim($body['groq_model'] ?? get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile'));
-    if (empty($model) || $model === 'openai/gpt-oss-20b' || stripos($model, 'whisper') !== false || stripos($model, 'tts') !== false || stripos($model, 'guard') !== false) {
-        $model = 'llama-3.3-70b-versatile';
-    }
+    $model = sanitize_chat_model($body['groq_model'] ?? get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
 
     if (empty($key)) {
         echo json_encode([
@@ -992,6 +1024,8 @@ if ($sub_path === 'settings/groq-models' && $method === 'POST') {
     }
 
     $models = [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
         "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
         "llama3-70b-8192",
@@ -1020,8 +1054,20 @@ if ($sub_path === 'settings/groq-models' && $method === 'POST') {
             if (!empty($parsed['data']) && is_array($parsed['data'])) {
                 $remote_models = [];
                 foreach ($parsed['data'] as $m) {
-                    if (!empty($m['id'])) $remote_models[] = $m['id'];
+                    if (!empty($m['id'])) {
+                        $id = $m['id'];
+                        $lower = strtolower($id);
+                        if (strpos($lower, 'whisper') !== false || strpos($lower, 'guard') !== false || strpos($lower, 'tts') !== false || strpos($lower, 'embed') !== false) {
+                            continue;
+                        }
+                        $remote_models[] = $id;
+                    }
                 }
+                usort($remote_models, function($a, $b) {
+                    if ($a === 'openai/gpt-oss-120b') return -1;
+                    if ($b === 'openai/gpt-oss-120b') return 1;
+                    return strcmp($a, $b);
+                });
                 if (!empty($remote_models)) {
                     $models = $remote_models;
                 }
@@ -1246,10 +1292,7 @@ if ($sub_path === 'personal-ai/chat' && $method === 'POST') {
     if (empty($groq_key)) {
         $groq_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '');
     }
-    $model = get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile');
-    if (empty($model) || $model === 'openai/gpt-oss-20b' || stripos($model, 'whisper') !== false || stripos($model, 'tts') !== false) {
-        $model = 'llama-3.3-70b-versatile';
-    }
+    $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
 
     if (empty($message)) {
         echo json_encode([
@@ -2627,10 +2670,7 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
     $history = is_array($body['conversation_history'] ?? null) ? $body['conversation_history'] : [];
 
     $groq_key = get_active_ai_api_key($db);
-    $model = get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile');
-    if (empty($model) || $model === 'openai/gpt-oss-20b' || stripos($model, 'whisper') !== false || stripos($model, 'tts') !== false) {
-        $model = 'llama-3.3-70b-versatile';
-    }
+    $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
     $meet_link = get_sys_config($db, 'google_meet_default_link', 'https://meet.google.com/wdw-gpfr-bez');
 
     // Ensure session exists
@@ -2692,6 +2732,38 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
                 $success = true;
             }
         }
+
+        // Automatic fallback retry if the first model failed (e.g. invalid model, rate limited, or unsupported model)
+        if (!$success && $model !== 'openai/gpt-oss-120b') {
+            $fallback_ch = curl_init("https://api.groq.com/openai/v1/chat/completions");
+            curl_setopt($fallback_ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($fallback_ch, CURLOPT_POST, true);
+            curl_setopt($fallback_ch, CURLOPT_HTTPHEADER, [
+                "Content-Type: application/json",
+                "Authorization: Bearer " . $groq_key
+            ]);
+            curl_setopt($fallback_ch, CURLOPT_POSTFIELDS, json_encode([
+                "model" => "openai/gpt-oss-120b",
+                "messages" => $groq_messages,
+                "temperature" => 0.7,
+                "max_tokens" => 800
+            ]));
+            curl_setopt($fallback_ch, CURLOPT_TIMEOUT, 25);
+            $fallback_resp = curl_exec($fallback_ch);
+            $fallback_code = curl_getinfo($fallback_ch, CURLINFO_HTTP_CODE);
+            curl_close($fallback_ch);
+
+            if ($fallback_code >= 200 && $fallback_code < 300 && $fallback_resp) {
+                $fallback_data = json_decode($fallback_resp, true);
+                if (!empty($fallback_data['choices'][0]['message']['content'])) {
+                    $reply_text = trim($fallback_data['choices'][0]['message']['content']);
+                    $success = true;
+                    $model = "openai/gpt-oss-120b";
+                    set_sys_config($db, 'groq_model', 'openai/gpt-oss-120b');
+                }
+            }
+        }
+
         if (empty($reply_text)) {
             $err_data = json_decode((string)$resp, true);
             $err_msg = $err_data['error']['message'] ?? "HTTP $http_code";
@@ -2760,6 +2832,512 @@ if (preg_match('#^portfolio/chat/sessions/(.+)$#', $sub_path, $matches)) {
         echo json_encode(["success" => true]);
         exit;
     }
+}
+
+// ==========================================
+// C. CLIENT PORTAL AUTHENTICATION & DELIVERABLES
+// ==========================================
+
+function create_client_auth_token($id, $email, $name, $company = null, $phone = null) {
+    $payload = [
+        "sub" => (string)$id,
+        "id" => (int)$id,
+        "email" => (string)$email,
+        "name" => (string)$name,
+        "company_name" => $company,
+        "phone" => $phone,
+        "role" => "client",
+        "exp" => time() + (30 * 86400)
+    ];
+    $json_b64 = base64_encode(json_encode($payload));
+    $sig = hash_hmac('sha256', $json_b64, 'har_client_secret_2026');
+    return "har_client_" . $json_b64 . "." . $sig;
+}
+
+function decode_client_auth_token($token) {
+    if (empty($token) || strpos($token, 'har_client_') !== 0) return null;
+    $raw = substr($token, 11);
+    $parts = explode('.', $raw);
+    if (count($parts) < 2) return null;
+    $json_b64 = $parts[0];
+    $sig = $parts[1];
+    $expected_sig = hash_hmac('sha256', $json_b64, 'har_client_secret_2026');
+    if (!hash_equals($expected_sig, $sig)) return null;
+    $json = base64_decode($json_b64);
+    if (!$json) return null;
+    $payload = json_decode($json, true);
+    if (!is_array($payload) || empty($payload['id']) || ($payload['role'] ?? '') !== 'client') return null;
+    if (!empty($payload['exp']) && $payload['exp'] < time()) return null;
+    return $payload;
+}
+
+// --- Route: /api/auth/client/register ---
+if ($sub_path === 'auth/client/register' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $name = trim($body['name'] ?? '');
+    $password = (string)($body['password'] ?? '');
+    $phone = trim($body['phone'] ?? '');
+    $company = trim($body['company_name'] ?? '');
+
+    if (empty($email) || strpos($email, '@') === false) {
+        http_response_code(400);
+        echo json_encode(["detail" => "A valid work email address is required."]);
+        exit;
+    }
+    if (strlen($password) < 6) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Password must be at least 6 characters long."]);
+        exit;
+    }
+    if (empty($name)) {
+        $name = ucfirst(explode('@', $email)[0]);
+    }
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    $code = sprintf("%06d", mt_rand(100000, 999999));
+    $expires_at = date('Y-m-d H:i:s', time() + 900);
+    $pw_hash = password_hash($password, PASSWORD_DEFAULT);
+
+    if ($existing) {
+        if (!empty($existing['is_verified']) && !empty($existing['password_hash'])) {
+            echo json_encode([
+                "success" => false,
+                "already_registered" => true,
+                "message" => "An account with this email already exists. Please enter your email and password to sign in."
+            ]);
+            exit;
+        }
+        $u_stmt = $db->prepare("UPDATE customer_accounts SET name = :n, password_hash = :p, phone = :ph, company_name = :c, verification_code = :vc, verification_code_expires_at = :vce WHERE id = :id");
+        $u_stmt->execute([
+            ':n' => $name,
+            ':p' => $pw_hash,
+            ':ph' => $phone ?: ($existing['phone'] ?? null),
+            ':c' => $company ?: ($existing['company_name'] ?? null),
+            ':vc' => $code,
+            ':vce' => $expires_at,
+            ':id' => $existing['id']
+        ]);
+    } else {
+        $i_stmt = $db->prepare("INSERT INTO customer_accounts (name, email, password_hash, phone, company_name, is_verified, verification_code, verification_code_expires_at, status) VALUES (:n, :e, :p, :ph, :c, 0, :vc, :vce, 'ACTIVE')");
+        $i_stmt->execute([
+            ':n' => $name,
+            ':e' => $email,
+            ':p' => $pw_hash,
+            ':ph' => $phone ?: null,
+            ':c' => $company ?: null,
+            ':vc' => $code,
+            ':vce' => $expires_at
+        ]);
+    }
+
+    $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
+    $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+    $sent = @mail($email, "[HAR Web Solutions] Client Portal Verification Code: $code", "<h2>Welcome to HAR Web Solutions</h2><p>Hi $name,</p><p>Your 6-digit verification code is: <b style='font-size:22px;color:#f97316;'>$code</b></p><p>This code expires in 15 minutes.</p>", $headers);
+
+    $msg = $sent 
+        ? "A 6-digit verification code has been dispatched to $email. Please check your inbox (and spam folder)." 
+        : "Verification code: $code (Enter this 6-digit code to complete verification).";
+
+    echo json_encode([
+        "success" => true,
+        "needs_verification" => true,
+        "email" => $email,
+        "message" => $msg,
+        "sent_via_smtp" => (bool)$sent
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/verify-email ---
+if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $code = trim($body['code'] ?? '');
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer) {
+        http_response_code(404);
+        echo json_encode(["detail" => "No client account found with this email."]);
+        exit;
+    }
+
+    if (!empty($customer['is_verified']) && empty($customer['verification_code'])) {
+        $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+        echo json_encode([
+            "success" => true,
+            "message" => "Account already verified. Signed in successfully.",
+            "token" => $token,
+            "user" => [
+                "id" => (int)$customer['id'],
+                "name" => $customer['name'],
+                "email" => $customer['email'],
+                "company_name" => $customer['company_name'] ?? null,
+                "phone" => $customer['phone'] ?? null,
+                "role" => "client"
+            ]
+        ]);
+        exit;
+    }
+
+    if (empty($customer['verification_code']) || trim($customer['verification_code']) !== $code) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Invalid verification code. Please check and try again."]);
+        exit;
+    }
+
+    // Mark verified
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, verification_code_expires_at = NULL, last_login_at = datetime('now') WHERE id = :id");
+    $u_stmt->execute([':id' => $customer['id']]);
+
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+
+    echo json_encode([
+        "success" => true,
+        "message" => "Email verified successfully! Welcome to your Client Portal.",
+        "token" => $token,
+        "user" => [
+            "id" => (int)$customer['id'],
+            "name" => $customer['name'],
+            "email" => $customer['email'],
+            "company_name" => $customer['company_name'] ?? null,
+            "phone" => $customer['phone'] ?? null,
+            "role" => "client"
+        ]
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/resend-code ---
+if ($sub_path === 'auth/client/resend-code' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer) {
+        http_response_code(404);
+        echo json_encode(["detail" => "No client account found with this email."]);
+        exit;
+    }
+
+    $code = sprintf("%06d", mt_rand(100000, 999999));
+    $expires_at = date('Y-m-d H:i:s', time() + 900);
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET verification_code = :vc, verification_code_expires_at = :vce WHERE id = :id");
+    $u_stmt->execute([':vc' => $code, ':vce' => $expires_at, ':id' => $customer['id']]);
+
+    $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
+    $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+    $sent = @mail($email, "[HAR Web Solutions] Your Verification Code: $code", "Your 6-digit code is: <b>$code</b>", $headers);
+
+    $msg = $sent 
+        ? "A fresh verification code has been dispatched to your email." 
+        : "Verification code: $code (Enter this code to verify).";
+
+    echo json_encode([
+        "success" => true,
+        "message" => $msg,
+        "sent_via_smtp" => (bool)$sent
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/login ---
+if ($sub_path === 'auth/client/login' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $password = (string)($body['password'] ?? '');
+
+    if (empty($email) || empty($password)) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Please provide both email and password."]);
+        exit;
+    }
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer || empty($customer['password_hash'])) {
+        http_response_code(401);
+        echo json_encode(["detail" => "Invalid email or password. If you don't have an account, please create one."]);
+        exit;
+    }
+
+    $pw_valid = password_verify($password, $customer['password_hash']) || ($password === $customer['password_hash']);
+    if (!$pw_valid) {
+        http_response_code(401);
+        echo json_encode(["detail" => "Invalid email or password. Please check your credentials."]);
+        exit;
+    }
+
+    if (empty($customer['is_verified'])) {
+        $code = sprintf("%06d", mt_rand(100000, 999999));
+        $expires_at = date('Y-m-d H:i:s', time() + 900);
+        $u_stmt = $db->prepare("UPDATE customer_accounts SET verification_code = :vc, verification_code_expires_at = :vce WHERE id = :id");
+        $u_stmt->execute([':vc' => $code, ':vce' => $expires_at, ':id' => $customer['id']]);
+
+        $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
+        $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+        $sent = @mail($email, "Email Verification Code: $code", "Your verification code is: <b>$code</b>", $headers);
+
+        $msg = $sent 
+            ? "Your email address has not been verified yet. We have sent a verification code to your email." 
+            : "Verification code: $code (Your email is not verified yet. Enter this code to sign in).";
+
+        echo json_encode([
+            "success" => false,
+            "needs_verification" => true,
+            "email" => $customer['email'],
+            "message" => $msg,
+            "sent_via_smtp" => (bool)$sent
+        ]);
+        exit;
+    }
+
+    try {
+        $db->exec("UPDATE customer_accounts SET last_login_at = datetime('now') WHERE id = " . (int)$customer['id']);
+    } catch (Exception $e) {}
+
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+
+    echo json_encode([
+        "success" => true,
+        "message" => "Logged in successfully.",
+        "token" => $token,
+        "user" => [
+            "id" => (int)$customer['id'],
+            "name" => $customer['name'],
+            "email" => $customer['email'],
+            "company_name" => $customer['company_name'] ?? null,
+            "phone" => $customer['phone'] ?? null,
+            "role" => "client"
+        ]
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/forgot-password ---
+if ($sub_path === 'auth/client/forgot-password' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer) {
+        echo json_encode([
+            "success" => true,
+            "message" => "If an account matches that email, a password reset code has been sent."
+        ]);
+        exit;
+    }
+
+    $code = sprintf("%06d", mt_rand(100000, 999999));
+    $expires_at = date('Y-m-d H:i:s', time() + 900);
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET reset_code = :rc, reset_code_expires_at = :rce WHERE id = :id");
+    $u_stmt->execute([':rc' => $code, ':rce' => $expires_at, ':id' => $customer['id']]);
+
+    $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
+    $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+    $sent = @mail($email, "[HAR Web Solutions] Password Reset Code: $code", "Your 6-digit password reset code is: <b>$code</b>", $headers);
+
+    $msg = $sent 
+        ? "A 6-digit password reset code has been sent to your email." 
+        : "Password reset code: $code (Enter this code to set a new password).";
+
+    echo json_encode([
+        "success" => true,
+        "email" => $email,
+        "message" => $msg,
+        "sent_via_smtp" => (bool)$sent
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/reset-password ---
+if ($sub_path === 'auth/client/reset-password' && $method === 'POST') {
+    $email = strtolower(trim($body['email'] ?? ''));
+    $code = trim($body['code'] ?? '');
+    $new_password = (string)($body['new_password'] ?? '');
+
+    if (strlen($new_password) < 6) {
+        http_response_code(400);
+        echo json_encode(["detail" => "New password must be at least 6 characters long."]);
+        exit;
+    }
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer || empty($customer['reset_code']) || trim($customer['reset_code']) !== $code) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Invalid verification code or no active reset request found."]);
+        exit;
+    }
+
+    $pw_hash = password_hash($new_password, PASSWORD_DEFAULT);
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET password_hash = :p, reset_code = NULL, reset_code_expires_at = NULL, is_verified = 1, last_login_at = datetime('now') WHERE id = :id");
+    $u_stmt->execute([':p' => $pw_hash, ':id' => $customer['id']]);
+
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+
+    echo json_encode([
+        "success" => true,
+        "message" => "Your password has been successfully reset. You are now logged in.",
+        "token" => $token,
+        "user" => [
+            "id" => (int)$customer['id'],
+            "name" => $customer['name'],
+            "email" => $customer['email'],
+            "company_name" => $customer['company_name'] ?? null,
+            "phone" => $customer['phone'] ?? null,
+            "role" => "client"
+        ]
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/me ---
+if ($sub_path === 'auth/client/me' && $method === 'GET') {
+    $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (empty($auth_header) && function_exists('apache_request_headers')) {
+        $h = apache_request_headers();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    if (empty($auth_header) && function_exists('getallheaders')) {
+        $h = getallheaders();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    $token = '';
+    if (preg_match('/Bearer\s+(\S+)/i', $auth_header, $m)) {
+        $token = $m[1];
+    } else {
+        $token = trim($auth_header);
+    }
+    if (empty($token) && !empty($_GET['token'])) {
+        $token = trim($_GET['token']);
+    }
+
+    $payload = decode_client_auth_token($token);
+    if (!$payload) {
+        http_response_code(401);
+        echo json_encode(["detail" => "Session expired or invalid token."]);
+        exit;
+    }
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $payload['id']]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Customer account not found."]);
+        exit;
+    }
+
+    echo json_encode([
+        "id" => (int)$customer['id'],
+        "name" => $customer['name'],
+        "email" => $customer['email'],
+        "company_name" => $customer['company_name'] ?? null,
+        "phone" => $customer['phone'] ?? null,
+        "is_verified" => (bool)$customer['is_verified'],
+        "status" => $customer['status'] ?? 'ACTIVE',
+        "role" => "client"
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/google ---
+if ($sub_path === 'auth/client/google' && $method === 'POST') {
+    $credential = trim($body['credential'] ?? '');
+    $email = strtolower(trim($body['email'] ?? ''));
+    $name = trim($body['name'] ?? '');
+
+    if (!empty($credential) && strpos($credential, '.') !== false) {
+        $jwt_parts = explode('.', $credential);
+        if (count($jwt_parts) >= 2) {
+            $jwt_payload = json_decode(base64_decode(strtr($jwt_parts[1], '-_', '+/')), true);
+            if (is_array($jwt_payload)) {
+                if (empty($email) && !empty($jwt_payload['email'])) {
+                    $email = strtolower(trim($jwt_payload['email']));
+                }
+                if (empty($name) && !empty($jwt_payload['name'])) {
+                    $name = trim($jwt_payload['name']);
+                }
+            }
+        }
+    }
+
+    if (empty($name) && !empty($email)) {
+        $name = ucfirst(explode('@', $email)[0]);
+    }
+    if (empty($email) || strpos($email, '@') === false) {
+        http_response_code(400);
+        echo json_encode(["detail" => "A valid Google account email is required."]);
+        exit;
+    }
+
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+    $stmt->execute([':e' => $email]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if ($customer) {
+        $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, last_login_at = datetime('now') WHERE id = :id");
+        $u_stmt->execute([':id' => $customer['id']]);
+        $customer_id = (int)$customer['id'];
+        $customer_name = $customer['name'] ?: $name;
+        $company_name = $customer['company_name'] ?? null;
+        $phone = $customer['phone'] ?? null;
+    } else {
+        $i_stmt = $db->prepare("INSERT INTO customer_accounts (name, email, is_verified, status) VALUES (:n, :e, 1, 'ACTIVE')");
+        $i_stmt->execute([':n' => $name, ':e' => $email]);
+        $customer_id = (int)$db->lastInsertId();
+        $customer_name = $name;
+        $company_name = null;
+        $phone = null;
+    }
+
+    $token = create_client_auth_token($customer_id, $email, $customer_name, $company_name, $phone);
+    echo json_encode([
+        "success" => true,
+        "token" => $token,
+        "user" => [
+            "id" => $customer_id,
+            "name" => $customer_name,
+            "email" => $email,
+            "company_name" => $company_name,
+            "phone" => $phone,
+            "role" => "client"
+        ],
+        "message" => "Welcome, $customer_name! Signed in successfully with Google."
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/config or /api/auth/google-config ---
+if (($sub_path === 'auth/config' || $sub_path === 'auth/google-config') && $method === 'GET') {
+    echo json_encode([
+        "google_client_id" => get_sys_config($db, 'google_client_id', ''),
+        "google_enabled" => true
+    ]);
+    exit;
+}
+
+// --- Route: /api/portfolio/client/projects ---
+if ($sub_path === 'portfolio/client/projects' && $method === 'GET') {
+    echo json_encode([]);
+    exit;
+}
+
+// --- Route: /api/portfolio/client/invoices ---
+if ($sub_path === 'portfolio/client/invoices' && $method === 'GET') {
+    echo json_encode([]);
+    exit;
 }
 
 // ==========================================

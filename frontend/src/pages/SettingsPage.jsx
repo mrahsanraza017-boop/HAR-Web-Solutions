@@ -72,10 +72,11 @@ export default function SettingsPage() {
       if (data.whatsapp_verify_token) {
         setWaVerifyToken(data.whatsapp_verify_token);
       }
-      if (data.groq_model === 'llama-3.1-8b-instant') {
-        setGroqModel('llama-3.3-70b-versatile');
+      const currentModel = (data.groq_model || '').toLowerCase();
+      if (!data.groq_model || currentModel.includes('whisper') || currentModel.includes('guard') || currentModel.includes('llama-3.3-70b')) {
+        setGroqModel('openai/gpt-oss-120b');
       } else {
-        setGroqModel(data.groq_model || 'llama-3.3-70b-versatile');
+        setGroqModel(data.groq_model);
       }
       setChatbotEnabled(data.whatsapp_chatbot_enabled !== false);
       setChatbotPersona(data.whatsapp_chatbot_persona || '');
@@ -99,9 +100,15 @@ export default function SettingsPage() {
         groq_api_key: groqKey.trim() || undefined
       });
       if (res.success && res.models && res.models.length > 0) {
-        setAccountModels(res.models);
-        if (!res.models.includes(groqModel)) {
-          setGroqModel(res.models[0]);
+        // Exclude audio and guard models so only chat completion models appear
+        const chatModels = res.models.filter(m => {
+          const l = m.toLowerCase();
+          return !l.includes('whisper') && !l.includes('guard') && !l.includes('tts') && !l.includes('embed');
+        });
+        const finalModels = chatModels.length > 0 ? chatModels : res.models;
+        setAccountModels(finalModels);
+        if (!finalModels.includes(groqModel)) {
+          setGroqModel(finalModels.includes('openai/gpt-oss-120b') ? 'openai/gpt-oss-120b' : finalModels[0]);
         }
       } else {
         alert(res.message || "Could not fetch models. Verify your API key.");

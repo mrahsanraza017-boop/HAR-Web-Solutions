@@ -2,6 +2,10 @@
   RewriteEngine On
   RewriteBase /
 
+  # Pass HTTP Authorization header to PHP in FastCGI / FPM environments
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
   # 1. Markdown content negotiation for AI agents requesting Accept: text/markdown on homepage
   RewriteCond %{HTTP:Accept} text/markdown [NC]
   RewriteRule ^/?$ llms.txt [L]
