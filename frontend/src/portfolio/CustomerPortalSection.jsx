@@ -996,26 +996,12 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
   };
 
   return (
-    <section id="customer-portal" className="py-20 relative bg-slate-950/80 border-t border-slate-800/80">
+    <section id="customer-portal" className="py-6 sm:py-10 relative bg-slate-950/80 border-t border-slate-800/80">
       
       {/* Background glow */}
       <div className="absolute top-1/2 right-10 w-96 h-96 bg-blue-600/10 rounded-full blur-[140px] pointer-events-none -z-10" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto space-y-3">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-mono font-semibold">
-            <ShieldCheck className="w-4 h-4 text-orange-400" />
-            Verified Client Account Portal
-          </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-            Client Hub & <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">Project Workspace</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            Encrypted client workspace protected with custom email verification. Track deliverables, view active engineering sprints, access booked Google Meet strategy calls, and manage your billing.
-          </p>
-        </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
 
         {!isLoggedIn ? (
           /* Authentication Container */
