@@ -576,8 +576,40 @@ export async function fetchBookedMeetings(customerEmail = null) {
 
 export async function fetchClientProjects(customerEmail = null) {
   if (!customerEmail) return [];
-  const res = await fetch(`${BASE_URL}/portfolio/client/projects?customer_email=${encodeURIComponent(customerEmail)}`);
+  const token = localStorage.getItem('har_client_token');
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetch(`${BASE_URL}/portfolio/client/projects?customer_email=${encodeURIComponent(customerEmail)}`, {
+    headers
+  });
   if (!res.ok) return [];
+  return res.json();
+}
+
+export async function submitClientProject(formDataOrPayload) {
+  let body;
+  let headers = {};
+  const isForm = typeof FormData !== 'undefined' && formDataOrPayload instanceof FormData;
+  if (isForm) {
+    body = formDataOrPayload;
+  } else {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(formDataOrPayload);
+  }
+  const token = localStorage.getItem('har_client_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const endpoint = isForm ? `${BASE_URL}/portfolio/client/projects` : `${BASE_URL}/portfolio/client/projects-json`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || err.message || 'Failed to submit project request');
+  }
   return res.json();
 }
 

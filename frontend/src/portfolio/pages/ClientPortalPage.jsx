@@ -48,7 +48,9 @@ export default function ClientPortalPage({ onNavigate }) {
 
       {/* 2. Customer Portal Interface */}
       <CustomerPortalSection
+        onNavigate={onNavigate}
         onBookMeeting={() => onNavigate('book')}
+        onExploreProjects={() => onNavigate('projects')}
       />
 
       {/* 3. Help & Support Notice */}

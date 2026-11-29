@@ -16,7 +16,23 @@ import {
   AlertCircle,
   RotateCw,
   Sparkles,
-  ArrowLeft
+  ArrowLeft,
+  Rocket,
+  UploadCloud,
+  Image,
+  Film,
+  FileUp,
+  X,
+  Globe,
+  Bot,
+  PhoneCall,
+  MessageSquare,
+  Compass,
+  Trash2,
+  Paperclip,
+  Check,
+  Layers,
+  Download
 } from 'lucide-react';
 import { 
   clientRegister,
@@ -29,11 +45,12 @@ import {
   clientGoogleAuth,
   fetchBookedMeetings,
   fetchClientProjects,
-  fetchClientInvoices 
+  fetchClientInvoices,
+  submitClientProject
 } from '../api';
 import GoogleAuthButton from '../components/GoogleAuthButton';
 
-export default function CustomerPortalSection({ onBookMeeting }) {
+export default function CustomerPortalSection({ onBookMeeting, onExploreProjects, onNavigate }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [activeTab, setActiveTab] = useState('projects'); // 'projects' | 'meetings' | 'invoices'
@@ -60,6 +77,24 @@ export default function CustomerPortalSection({ onBookMeeting }) {
   const [meetings, setMeetings] = useState([]);
   const [projects, setProjects] = useState([]);
   const [invoices, setInvoices] = useState([]);
+
+  // Start Project Modal & Form State
+  const [isStartProjectOpen, setIsStartProjectOpen] = useState(false);
+  const [projServices, setProjServices] = useState(['web_development']);
+  const [projTitle, setProjTitle] = useState('');
+  const [projRequirements, setProjRequirements] = useState('');
+  const [projTimeline, setProjTimeline] = useState('Standard (1-2 Weeks)');
+  const [projExternalLinks, setProjExternalLinks] = useState('');
+  
+  // Logo upload state (Important for Web Development)
+  const [projLogoFile, setProjLogoFile] = useState(null);
+  const [projLogoPreview, setProjLogoPreview] = useState(null);
+  
+  // Optional files, images, videos state
+  const [projOptionalFiles, setProjOptionalFiles] = useState([]);
+  
+  const [projSubmitting, setProjSubmitting] = useState(false);
+  const [projFormError, setProjFormError] = useState('');
 
   // Check existing session token on mount
   useEffect(() => {
@@ -127,7 +162,176 @@ export default function CustomerPortalSection({ onBookMeeting }) {
     setPassword('');
     setConfirmPassword('');
     setVerificationCode('');
+    setIsStartProjectOpen(false);
+    setProjLogoFile(null);
+    if (projLogoPreview) URL.revokeObjectURL(projLogoPreview);
+    setProjLogoPreview(null);
+    setProjOptionalFiles([]);
     clearMessages();
+  };
+
+  // 3 Core Options Handlers
+  const handleBookCall = () => {
+    if (onBookMeeting) {
+      onBookMeeting();
+    } else if (onNavigate) {
+      onNavigate('book');
+    }
+  };
+
+  const handleExplore = () => {
+    if (onExploreProjects) {
+      onExploreProjects();
+    } else if (onNavigate) {
+      onNavigate('projects');
+    }
+  };
+
+  const availableServices = [
+    {
+      id: 'web_development',
+      name: 'Website Development',
+      badge: 'From $80 (Excl. Hosting)',
+      desc: 'High-speed custom websites, mobile-responsive, modern UI/UX, SEO optimized.',
+      icon: Globe
+    },
+    {
+      id: 'ai_chatbots',
+      name: 'AI Chatbots',
+      badge: 'Sub-350ms Latency',
+      desc: 'Real-time sales closing & client concierge trained on custom business knowledge.',
+      icon: MessageSquare
+    },
+    {
+      id: 'ai_agents',
+      name: 'Autonomous AI Agents',
+      badge: 'Lead Gen & Swarms',
+      desc: 'Autonomous lead hunters, research swarms, automated outreach & CRM integrations.',
+      icon: Bot
+    },
+    {
+      id: 'ai_calling_agents',
+      name: 'AI Calling Voice Agents',
+      badge: '24/7 Phone Receptionist',
+      desc: 'Ultra-low latency, natural voice AI handling inbound & outbound phone inquiries.',
+      icon: PhoneCall
+    }
+  ];
+
+  const toggleService = (sId) => {
+    if (projServices.includes(sId)) {
+      if (projServices.length === 1) return; // Keep at least one selected
+      setProjServices(projServices.filter(id => id !== sId));
+    } else {
+      setProjServices([...projServices, sId]);
+    }
+  };
+
+  const handleLogoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 15 * 1024 * 1024) {
+        setProjFormError('Logo file size must be under 15MB.');
+        return;
+      }
+      setProjLogoFile(file);
+      setProjLogoPreview(URL.createObjectURL(file));
+      setProjFormError('');
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    if (projLogoPreview) {
+      URL.revokeObjectURL(projLogoPreview);
+    }
+    setProjLogoFile(null);
+    setProjLogoPreview(null);
+  };
+
+  const handleOptionalFilesChange = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length > 0) {
+      const validFiles = files.filter(f => f.size <= 50 * 1024 * 1024);
+      if (validFiles.length < files.length) {
+        setProjFormError('Some files exceeded the 50MB limit and were skipped.');
+      }
+      setProjOptionalFiles(prev => [...prev, ...validFiles]);
+      setProjFormError('');
+    }
+  };
+
+  const handleRemoveOptionalFile = (indexToRemove) => {
+    setProjOptionalFiles(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const handleStartProjectSubmit = async (e) => {
+    e.preventDefault();
+    setProjFormError('');
+
+    if (projServices.length === 0) {
+      setProjFormError('Please select at least one service.');
+      return;
+    }
+
+    if (!projRequirements.trim()) {
+      setProjFormError('Please describe your requirements with texts.');
+      return;
+    }
+
+    setProjSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append('customer_name', currentUser?.name || name.trim() || 'Verified Client');
+      formData.append('customer_email', currentUser?.email || email.trim());
+      if (currentUser?.phone || phone) formData.append('customer_phone', currentUser?.phone || phone);
+      if (currentUser?.company_name || company) formData.append('company_name', currentUser?.company_name || company);
+      
+      const titleToUse = projTitle.trim() || `${projServices.map(s => {
+        const found = availableServices.find(a => a.id === s);
+        return found ? found.name : s;
+      }).join(' + ')} Project`;
+      formData.append('project_title', titleToUse);
+      
+      formData.append('services_selected', JSON.stringify(projServices.map(s => {
+        const found = availableServices.find(a => a.id === s);
+        return found ? found.name : s;
+      })));
+      formData.append('requirements', projRequirements.trim());
+      formData.append('timeline', projTimeline);
+      if (projExternalLinks.trim()) formData.append('external_links', projExternalLinks.trim());
+
+      // Append logo if provided
+      if (projLogoFile) {
+        formData.append('logo_file', projLogoFile);
+      }
+
+      // Append optional files, images, videos
+      if (projOptionalFiles.length > 0) {
+        projOptionalFiles.forEach(file => {
+          formData.append('attachments', file);
+        });
+      }
+
+      const res = await submitClientProject(formData);
+
+      if (res && res.project) {
+        setProjects(prev => [res.project, ...prev]);
+        setSuccessMessage(`Project '${res.project.project_title}' launched successfully! Hafiz Ahmad Raza has received your scope.`);
+        // Reset form
+        setProjTitle('');
+        setProjRequirements('');
+        if (projLogoPreview) URL.revokeObjectURL(projLogoPreview);
+        setProjLogoFile(null);
+        setProjLogoPreview(null);
+        setProjOptionalFiles([]);
+        setProjExternalLinks('');
+        setIsStartProjectOpen(false);
+      }
+    } catch (err) {
+      setProjFormError(err.message || 'Failed to submit project request. Please try again.');
+    } finally {
+      setProjSubmitting(false);
+    }
   };
 
   // 1. Client Login (Subsequent access with email and password)
@@ -849,41 +1053,297 @@ export default function CustomerPortalSection({ onBookMeeting }) {
 
             {/* Projects Tab */}
             {activeTab === 'projects' && (
-              <div className="space-y-4">
+              <div className="space-y-6">
+                
+                {/* 3 Core Options Panel - Always visible even when Client has Active Projects */}
+                <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900/90 via-slate-900/70 to-slate-950 border border-slate-800 shadow-xl space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-orange-400" />
+                        <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                          Client Project Command Center
+                        </h4>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Choose an action below to collaborate directly with Hafiz Ahmad Raza:
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-[11px] font-mono">
+                      <span>3 Action Options</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    {/* Option 1: Book A Strategy Call */}
+                    <button
+                      type="button"
+                      onClick={handleBookCall}
+                      className="p-4 rounded-xl bg-slate-950/80 hover:bg-blue-950/30 border border-slate-800 hover:border-blue-500/50 transition-all text-left group flex flex-col justify-between space-y-3 cursor-pointer shadow-md hover:shadow-blue-500/10"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <Calendar className="w-5 h-5 text-orange-400" />
+                        </div>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 font-bold">
+                          Option 1
+                        </span>
+                      </div>
+                      <div>
+                        <h5 className="text-sm font-black text-white group-hover:text-blue-300 transition-colors flex items-center gap-1.5">
+                          <span>Book A Strategy Call</span>
+                          <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-orange-400" />
+                        </h5>
+                        <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                          Schedule a direct 1-on-1 video call on Google Meet to discuss architecture, timeline, and ROI.
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-slate-800/80 text-[11px] font-bold text-orange-400 flex items-center gap-1">
+                        <span>Go to Booking Page &rarr;</span>
+                      </div>
+                    </button>
+
+                    {/* Option 2: Start Project */}
+                    <button
+                      type="button"
+                      onClick={() => setIsStartProjectOpen(true)}
+                      className="p-4 rounded-xl bg-gradient-to-br from-cyan-950/40 via-slate-950/90 to-slate-950 hover:from-cyan-950/60 border-2 border-cyan-500/50 hover:border-cyan-400 transition-all text-left group flex flex-col justify-between space-y-3 cursor-pointer shadow-lg shadow-cyan-500/15 relative overflow-hidden"
+                    >
+                      <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
+                      <div className="flex items-center justify-between">
+                        <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <Rocket className="w-5 h-5 text-cyan-300" />
+                        </div>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold uppercase tracking-wider">
+                          Option 2 &bull; Launch
+                        </span>
+                      </div>
+                      <div>
+                        <h5 className="text-sm font-black text-white group-hover:text-cyan-300 transition-colors flex items-center gap-1.5">
+                          <span>Start Project</span>
+                          <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-cyan-400" />
+                        </h5>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                          Select our services, enter requirements, attach brand logo & files/videos to initiate an engineering sprint.
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-cyan-500/20 text-[11px] font-bold text-cyan-300 flex items-center gap-1">
+                        <span>Open Project Form &rarr;</span>
+                      </div>
+                    </button>
+
+                    {/* Option 3: Explore Projects */}
+                    <button
+                      type="button"
+                      onClick={handleExplore}
+                      className="p-4 rounded-xl bg-slate-950/80 hover:bg-indigo-950/30 border border-slate-800 hover:border-indigo-500/50 transition-all text-left group flex flex-col justify-between space-y-3 cursor-pointer shadow-md hover:shadow-indigo-500/10"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <Compass className="w-5 h-5 text-indigo-400" />
+                        </div>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-bold">
+                          Option 3
+                        </span>
+                      </div>
+                      <div>
+                        <h5 className="text-sm font-black text-white group-hover:text-indigo-300 transition-colors flex items-center gap-1.5">
+                          <span>Explore Projects</span>
+                          <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-indigo-400" />
+                        </h5>
+                        <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                          Browse our full showcase gallery of completed client websites, AI chatbots, and voice systems.
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-slate-800/80 text-[11px] font-bold text-indigo-400 flex items-center gap-1">
+                        <span>Go to Projects Page &rarr;</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Projects List or Empty State */}
                 {projects.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 bg-slate-950 rounded-2xl border border-slate-800 space-y-3">
+                  <div className="p-8 text-center text-slate-400 bg-slate-950 rounded-2xl border border-slate-800 space-y-4">
                     <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center mx-auto">
                       <Briefcase className="w-6 h-6 text-orange-400" />
                     </div>
-                    <h4 className="text-sm font-bold text-white">No Active Projects Yet</h4>
+                    <h4 className="text-sm font-bold text-white">No Active Sprints Running Yet</h4>
                     <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
-                      Your client workspace is active. Once you initiate a development project or confirm an engineering sprint with Hafiz Ahmad Raza, your deliverables, milestones, and staging URLs will be tracked in real-time right here.
+                      Your verified client workspace is active. You can launch a project with custom requirements, schedule a direct strategy call, or explore our portfolio using the 3 options above.
                     </p>
-                    <button
-                      onClick={onBookMeeting}
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-orange-500/20 cursor-pointer hover:opacity-90 transition-opacity"
-                    >
-                      Start Project / Book Consultation
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <button
+                        onClick={() => setIsStartProjectOpen(true)}
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-cyan-500/20 cursor-pointer hover:opacity-90 flex items-center gap-1.5"
+                      >
+                        <Rocket className="w-3.5 h-3.5" />
+                        <span>Start Project</span>
+                      </button>
+                      <button
+                        onClick={handleBookCall}
+                        className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-orange-400" />
+                        <span>Book Strategy Call</span>
+                      </button>
+                      <button
+                        onClick={handleExplore}
+                        className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Compass className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>Explore Projects</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  projects.map(p => (
-                    <div key={p.id} className="p-5 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="text-sm font-bold text-white">{p.title || p.name}</h4>
-                          <p className="text-[11px] text-slate-400">Lead Architect: Hafiz Ahmad Raza</p>
-                        </div>
-                        <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                          {p.status || 'Active Sprint'}
-                        </span>
-                      </div>
-                      {p.description && (
-                        <p className="text-xs text-slate-300">{p.description}</p>
-                      )}
+                  <div className="space-y-4 pt-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                        <Briefcase className="w-4 h-4 text-cyan-400" />
+                        <span>Your Active Deliverables & Engineering Sprints ({projects.length})</span>
+                      </h4>
+                      <span className="text-[11px] text-slate-500 font-mono">Real-time status updates</span>
                     </div>
-                  ))
+
+                    {projects.map((p) => {
+                      let services = [];
+                      if (Array.isArray(p.services_selected)) {
+                        services = p.services_selected;
+                      } else if (typeof p.services_selected === 'string') {
+                        try {
+                          services = JSON.parse(p.services_selected);
+                        } catch (e) {
+                          services = p.services_selected.split(',').map(s => s.trim());
+                        }
+                      }
+
+                      let attachments = [];
+                      if (Array.isArray(p.attachment_files)) {
+                        attachments = p.attachment_files;
+                      } else if (typeof p.attachment_files === 'string') {
+                        try {
+                          attachments = JSON.parse(p.attachment_files);
+                        } catch (e) {
+                          attachments = [];
+                        }
+                      }
+
+                      return (
+                        <div key={p.id} className="p-6 rounded-2xl bg-slate-950/90 border border-slate-800/90 hover:border-slate-700 transition-all space-y-4 shadow-xl">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                              <div className="flex items-center gap-2.5">
+                                <h4 className="text-base font-bold text-white">{p.title || p.project_title || p.name}</h4>
+                                <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold">
+                                  {p.status || 'Active Sprint'}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+                                <span>Lead Architect: {p.lead_architect || 'Hafiz Ahmad Raza'}</span>
+                                {p.timeline && <span>&bull; Timeline: {p.timeline}</span>}
+                                {p.created_at && <span>&bull; Submitted: {new Date(p.created_at).toLocaleDateString()}</span>}
+                              </p>
+                            </div>
+
+                            <button
+                              onClick={handleBookCall}
+                              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 hover:text-white border border-slate-800 hover:border-slate-700 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            >
+                              <Calendar className="w-3.5 h-3.5 text-orange-400" />
+                              <span>Discuss on Strategy Call</span>
+                            </button>
+                          </div>
+
+                          {/* Selected Services Tags */}
+                          {services && services.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <span className="text-[10px] uppercase font-mono text-slate-500">Services:</span>
+                              {services.map((svc, idx) => (
+                                <span key={idx} className="text-[11px] px-2.5 py-0.5 rounded-lg bg-cyan-950/40 text-cyan-300 border border-cyan-800/50 font-medium">
+                                  {svc}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Requirements & Description */}
+                          {(p.requirements || p.description) && (
+                            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 text-xs text-slate-300 leading-relaxed space-y-1">
+                              <span className="text-[10px] uppercase font-mono text-slate-500 block">Requirements & Scope:</span>
+                              <p className="whitespace-pre-wrap">{p.requirements || p.description}</p>
+                            </div>
+                          )}
+
+                          {/* Logo and Attachments Row */}
+                          {(p.logo_url || (attachments && attachments.length > 0) || p.external_links) && (
+                            <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-900">
+                              {/* Logo preview */}
+                              {p.logo_url && (
+                                <div className="flex items-center gap-2.5 p-2 px-3 rounded-xl bg-slate-900/90 border border-blue-500/30">
+                                  <img
+                                    src={p.logo_url}
+                                    alt="Brand Logo"
+                                    className="w-8 h-8 object-contain rounded bg-slate-950 p-0.5"
+                                  />
+                                  <div>
+                                    <span className="text-[11px] font-bold text-white block">Brand Logo Attached</span>
+                                    <a
+                                      href={p.logo_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[10px] text-blue-400 hover:underline flex items-center gap-1"
+                                    >
+                                      <span>View Full Size</span>
+                                      <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Attached Media/Files */}
+                              {attachments && attachments.map((att, idx) => (
+                                <div key={idx} className="flex items-center gap-2 p-2 px-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
+                                  {att.type && att.type.startsWith('video/') ? (
+                                    <Film className="w-4 h-4 text-purple-400 shrink-0" />
+                                  ) : att.type && att.type.startsWith('image/') ? (
+                                    <Image className="w-4 h-4 text-cyan-400 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 text-amber-400 shrink-0" />
+                                  )}
+                                  <span className="text-slate-300 max-w-[150px] truncate">{att.name}</span>
+                                  <a
+                                    href={att.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-cyan-400 hover:text-cyan-300 p-0.5"
+                                    title="Open attachment"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                </div>
+                              ))}
+
+                              {/* Cloud link */}
+                              {p.external_links && (
+                                <a
+                                  href={p.external_links.startsWith('http') ? p.external_links : `https://${p.external_links}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-xs text-indigo-400 hover:underline flex items-center gap-1 p-2 px-3 rounded-xl bg-indigo-950/20 border border-indigo-900/40"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Cloud Design/Video Link</span>
+                                </a>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
+
               </div>
             )}
 
@@ -960,6 +1420,350 @@ export default function CustomerPortalSection({ onBookMeeting }) {
         )}
 
       </div>
+
+      {/* ================= START NEW PROJECT MODAL ================= */}
+      {isStartProjectOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-950/80 backdrop-blur-md transition-opacity"
+            onClick={() => !projSubmitting && setIsStartProjectOpen(false)}
+          />
+
+          {/* Modal Container */}
+          <div className="relative w-full max-w-3xl my-8 rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl p-6 sm:p-8 space-y-6 z-10 max-h-[90vh] overflow-y-auto text-left">
+            
+            {/* Header */}
+            <div className="flex items-start justify-between pb-4 border-b border-slate-800 gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs font-mono font-semibold">
+                  <Rocket className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Launch New Engineering Sprint</span>
+                </div>
+                <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                  Start Your <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-emerald-400">Development Project</span>
+                </h3>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Select your required services, outline your scope, and attach any brand assets or demo files. Hafiz Ahmad Raza will engineer your deliverables.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={projSubmitting}
+                onClick={() => setIsStartProjectOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Error Message */}
+            {projFormError && (
+              <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <span>{projFormError}</span>
+              </div>
+            )}
+
+            {/* Form */}
+            <form onSubmit={handleStartProjectSubmit} className="space-y-6">
+              
+              {/* 1. SELECT OUR SERVICES (ONE OR MULTIPLE) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-mono">1</span>
+                    <span>Select Services (Choose One or Multiple) *</span>
+                  </label>
+                  <span className="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
+                    {projServices.length} Selected
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {availableServices.map((svc) => {
+                    const Icon = svc.icon;
+                    const isSelected = projServices.includes(svc.id);
+                    return (
+                      <div
+                        key={svc.id}
+                        onClick={() => toggleService(svc.id)}
+                        className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 relative select-none ${
+                          isSelected
+                            ? 'bg-cyan-950/30 border-cyan-500/80 shadow-md shadow-cyan-500/15'
+                            : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${
+                          isSelected ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-500'
+                        }`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0 pr-6">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h5 className="text-xs font-bold text-white">{svc.name}</h5>
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                              {svc.badge}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                            {svc.desc}
+                          </p>
+                        </div>
+                        <div className={`absolute top-3 right-3 w-4 h-4 rounded-full flex items-center justify-center border transition-all ${
+                          isSelected ? 'bg-cyan-500 border-cyan-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-transparent'
+                        }`}>
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. IMPORTANT OPTION: BRAND LOGO IMAGE FOR WEBSITE DEVELOPMENT */}
+              {projServices.includes('web_development') && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-blue-950/40 via-slate-900/90 to-slate-950 border-2 border-blue-500/50 shadow-xl shadow-blue-500/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-xl bg-blue-500/20 text-blue-300 shrink-0">
+                        <Image className="w-5 h-5 text-orange-400" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+                          <span>Brand Logo Image (for Web Development)</span>
+                          <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40 font-bold">
+                            Important Option
+                          </span>
+                        </h4>
+                        <p className="text-[11px] text-slate-400">
+                          Upload your high-resolution brand logo (PNG transparent, SVG, JPG, WebP).
+                        </p>
+                      </div>
+                    </div>
+                    {projLogoFile && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveLogo}
+                        className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {!projLogoFile ? (
+                    <label className="border-2 border-dashed border-blue-500/40 hover:border-blue-400 rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center cursor-pointer bg-slate-950/50 hover:bg-blue-950/20 transition-all group">
+                      <UploadCloud className="w-8 h-8 text-blue-400 group-hover:scale-110 transition-transform mb-1.5" />
+                      <span className="text-xs font-semibold text-white">Click or drag & drop logo image here</span>
+                      <span className="text-[10px] text-slate-400 mt-0.5">Supports PNG (transparent recommended), SVG, JPG, WebP (up to 15MB)</span>
+                      <span className="text-[10px] text-slate-500 mt-1 italic">Don't have a logo yet? Leave blank and our design team will architect one for you.</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                        onChange={handleLogoChange}
+                        className="hidden"
+                      />
+                    </label>
+                  ) : (
+                    <div className="flex items-center gap-4 p-3.5 rounded-xl bg-slate-950 border border-blue-500/40">
+                      {projLogoPreview && (
+                        <img
+                          src={projLogoPreview}
+                          alt="Logo Preview"
+                          className="w-14 h-14 object-contain rounded-lg bg-slate-900 border border-slate-800 p-1"
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{projLogoFile.name}</p>
+                        <p className="text-[10px] text-slate-400">{(projLogoFile.size / 1024).toFixed(1)} KB &bull; Logo Attached</p>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 mt-0.5 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Ready for website header & branding integration
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 3. DESCRIBE REQUIREMENTS WITH TEXTS */}
+              <div className="space-y-3">
+                <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-mono">2</span>
+                  <span>Describe Requirements with Texts *</span>
+                </label>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    Project Title (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={projTitle}
+                    onChange={(e) => setProjTitle(e.target.value)}
+                    placeholder="e.g. Modern Service Business Platform & AI Lead Bot"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    Detailed Project Requirements & Scope *
+                  </label>
+                  <textarea
+                    required
+                    rows={4}
+                    value={projRequirements}
+                    onChange={(e) => setProjRequirements(e.target.value)}
+                    placeholder="Describe your requirements in detail: What are your main goals? What pages or workflows are needed? What integrations (Stripe, WhatsApp, Google Maps, CRM)? Target audience, design preferences, or reference websites you like..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition-colors leading-relaxed"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      Preferred Delivery Timeline
+                    </label>
+                    <select
+                      value={projTimeline}
+                      onChange={(e) => setProjTimeline(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
+                    >
+                      <option value="Urgent (3 - 5 Days)">Urgent (3 - 5 Days)</option>
+                      <option value="Standard (1 - 2 Weeks)">Standard (1 - 2 Weeks)</option>
+                      <option value="Flexible Timeline">Flexible Timeline</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      Lead Architect
+                    </label>
+                    <div className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-300 flex items-center justify-between">
+                      <span>Hafiz Ahmad Raza</span>
+                      <span className="text-[10px] text-emerald-400 font-mono">Assigned</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. OPTIONAL (FILES, IMAGES AND VIDEOS) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-mono">3</span>
+                    <span>Optional (Files, Images and Videos)</span>
+                  </label>
+                  <span className="text-[10px] text-slate-500 uppercase font-mono">Optional</span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Attach reference screenshots, wireframe mockups, PDF briefs, or screen recording / demo videos (MP4, MOV, WebM, PDF, DOCX, ZIP).
+                </p>
+
+                <label className="border border-dashed border-slate-700 hover:border-slate-500 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer bg-slate-950/50 hover:bg-slate-900/60 transition-all group">
+                  <UploadCloud className="w-7 h-7 text-slate-400 group-hover:text-cyan-400 group-hover:scale-110 transition-transform mb-1" />
+                  <span className="text-xs font-medium text-slate-300">Click to browse or drag & drop files here</span>
+                  <span className="text-[10px] text-slate-500 mt-0.5">Multiple files allowed • Images, Videos, PDFs, Documents (Up to 50MB each)</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*,video/*,.pdf,.doc,.docx,.zip,.txt"
+                    onChange={handleOptionalFilesChange}
+                    className="hidden"
+                  />
+                </label>
+
+                {/* Attached files list */}
+                {projOptionalFiles.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {projOptionalFiles.map((file, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                        <div className="flex items-center gap-2.5 truncate">
+                          {file.type.startsWith('video/') ? (
+                            <Film className="w-4 h-4 text-purple-400 shrink-0" />
+                          ) : file.type.startsWith('image/') ? (
+                            <Image className="w-4 h-4 text-cyan-400 shrink-0" />
+                          ) : (
+                            <FileText className="w-4 h-4 text-amber-400 shrink-0" />
+                          )}
+                          <span className="text-white truncate font-medium">{file.name}</span>
+                          <span className="text-[10px] text-slate-500 shrink-0">
+                            ({(file.size / (1024 * 1024) > 1 ? (file.size / (1024 * 1024)).toFixed(1) + ' MB' : (file.size / 1024).toFixed(1) + ' KB')})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOptionalFile(idx)}
+                          className="text-slate-500 hover:text-rose-400 p-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Cloud links */}
+                <div className="pt-1">
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    Or Cloud Links (Figma, Loom Video, Google Drive) (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={projExternalLinks}
+                    onChange={(e) => setProjExternalLinks(e.target.value)}
+                    placeholder="https://www.figma.com/file/... or https://www.loom.com/share/..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
+                  />
+                </div>
+              </div>
+
+              {/* Verified Client Info Bar */}
+              <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Submitting as: <strong className="text-white">{currentUser?.name || name || 'Client'}</strong> ({currentUser?.email || email})</span>
+                </div>
+                <span className="text-[10px] font-mono text-cyan-400">Direct Queue to Hafiz Ahmad Raza</span>
+              </div>
+
+              {/* Submit Buttons */}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={projSubmitting}
+                  onClick={() => setIsStartProjectOpen(false)}
+                  className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={projSubmitting}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20 hover:opacity-95 transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50"
+                >
+                  {projSubmitting ? (
+                    <>
+                      <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Submitting Project Brief...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Rocket className="w-3.5 h-3.5" />
+                      <span>Submit Project Brief & Launch</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+      )}
     </section>
   );
 }

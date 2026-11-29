@@ -253,6 +253,27 @@ class CustomerAccount(Base):
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utcnow)
 
+class ClientProject(Base):
+    __tablename__ = "client_projects"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    customer_name = Column(String(150), nullable=False)
+    customer_email = Column(String(255), nullable=False, index=True)
+    customer_phone = Column(String(50), nullable=True)
+    company_name = Column(String(200), nullable=True)
+    project_title = Column(String(255), nullable=False)
+    services_selected = Column(Text, nullable=False)  # JSON array string e.g. ["Website Development"]
+    requirements = Column(Text, nullable=False)       # Detailed requirements description
+    logo_url = Column(String(500), nullable=True)     # Logo URL for Web Development service
+    attachment_files = Column(Text, nullable=True)    # JSON array string of attached files [{name, url, type, size}]
+    external_links = Column(Text, nullable=True)      # Cloud links (Figma, Loom, Drive)
+    timeline = Column(String(100), nullable=True)     # Preferred delivery timeframe
+    budget = Column(String(100), nullable=True)
+    status = Column(String(50), default="Under Review") # Under Review, Active Sprint, In Progress, QA & Review, Completed
+    lead_architect = Column(String(150), default="Hafiz Ahmad Raza")
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
 class AdminUser(Base):
     __tablename__ = "admin_users"
 

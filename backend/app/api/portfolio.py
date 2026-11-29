@@ -1,8 +1,10 @@
+import os
 import json
 import logging
 import base64
 import time
 import uuid
+from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +16,7 @@ from app.config import settings
 from app.models import (
     ServicePackage, PortfolioProject, ClientReview, 
     SocialLink, CustomerAccount, MeetingBooking, Business,
-    PageContent, ChatSession, ChatMessage
+    PageContent, ChatSession, ChatMessage, ClientProject
 )
 from app.schemas import (
     ServicePackageCreate, ServicePackageOut,
@@ -23,6 +25,7 @@ from app.schemas import (
     SocialLinkCreate, SocialLinkOut,
     CustomerAccountCreate, CustomerAccountOut,
     MeetingBookingCreate, MeetingBookingOut,
+    ClientProjectCreate, ClientProjectOut,
     BundleCalculationRequest, BundleCalculationResponse,
     PortfolioChatRequest, PortfolioChatResponse,
     PortfolioVoiceChatResponse, PortfolioVoiceChatRequest,
@@ -40,6 +43,7 @@ from app.services.whatsapp_dispatcher import (
 )
 from app.services.ai_image_analyzer import ai_image_analyzer
 from app.services.ai_file_analyzer import ai_file_analyzer
+from app.services.email_service import send_project_creation_notifications
 
 logger = logging.getLogger("portfolio_api")
 router = APIRouter(prefix="/portfolio", tags=["Portfolio & HAR Web Solutions"])
@@ -596,12 +600,253 @@ async def list_meetings(customer_email: Optional[str] = None, db: AsyncSession =
 async def list_client_projects(customer_email: Optional[str] = None, db: AsyncSession = Depends(get_db)):
     """
     Returns active deliverables and engineering projects for the authenticated client account.
-    If the client has not created any project orders yet, returns an empty list.
     """
     if not customer_email:
         return []
-    # Scoped strictly to client account; returns [] when no projects have been ordered yet
-    return []
+    clean_email = customer_email.strip().lower()
+    stmt = select(ClientProject).where(ClientProject.customer_email.ilike(clean_email)).order_by(desc(ClientProject.created_at))
+    res = await db.execute(stmt)
+    records = res.scalars().all()
+    results = []
+    for r in records:
+        services = []
+        try:
+            services = json.loads(r.services_selected) if r.services_selected else []
+            if not isinstance(services, list):
+                services = [str(services)]
+        except Exception:
+            services = [s.strip() for s in r.services_selected.split(",") if s.strip()] if r.services_selected else []
+            
+        attachments = []
+        try:
+            attachments = json.loads(r.attachment_files) if r.attachment_files else []
+            if not isinstance(attachments, list):
+                attachments = []
+        except Exception:
+            attachments = []
+            
+        results.append({
+            "id": r.id,
+            "title": r.project_title,
+            "project_title": r.project_title,
+            "customer_name": r.customer_name,
+            "customer_email": r.customer_email,
+            "customer_phone": r.customer_phone,
+            "company_name": r.company_name,
+            "services_selected": services,
+            "description": r.requirements,
+            "requirements": r.requirements,
+            "logo_url": r.logo_url,
+            "attachment_files": attachments,
+            "external_links": r.external_links,
+            "timeline": r.timeline or "Standard (1-2 Weeks)",
+            "budget": r.budget,
+            "status": r.status or "Under Review",
+            "lead_architect": r.lead_architect or "Hafiz Ahmad Raza",
+            "created_at": r.created_at.isoformat() if r.created_at else None
+        })
+    return results
+
+@router.post("/client/projects")
+async def create_client_project(
+    customer_name: str = Form(...),
+    customer_email: str = Form(...),
+    customer_phone: Optional[str] = Form(None),
+    company_name: Optional[str] = Form(None),
+    project_title: Optional[str] = Form(None),
+    services_selected: str = Form(...),
+    requirements: str = Form(...),
+    timeline: Optional[str] = Form("Standard (1-2 Weeks)"),
+    external_links: Optional[str] = Form(None),
+    logo_file: Optional[UploadFile] = File(None),
+    attachments: Optional[List[UploadFile]] = File(None),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Submits a new client project brief with optional services, requirements, logo for web development,
+    and optional media/documents attachments.
+    """
+    logos_dir = Path("uploads/client_projects/logos")
+    logos_dir.mkdir(parents=True, exist_ok=True)
+    attachments_dir = Path("uploads/client_projects/attachments")
+    attachments_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Parse services
+    parsed_services = []
+    try:
+        parsed_services = json.loads(services_selected)
+        if not isinstance(parsed_services, list):
+            parsed_services = [str(parsed_services)]
+    except Exception:
+        parsed_services = [s.strip() for s in services_selected.split(",") if s.strip()]
+
+    # 2. Handle logo file if provided (important for Web Development)
+    logo_url = None
+    if logo_file and logo_file.filename:
+        raw_name = os.path.basename(logo_file.filename)
+        ext = os.path.splitext(raw_name)[1] or ".png"
+        safe_logo_name = f"logo_{uuid.uuid4().hex[:12]}{ext}"
+        logo_path = logos_dir / safe_logo_name
+        content = await logo_file.read()
+        if content:
+            with open(logo_path, "wb") as f:
+                f.write(content)
+            logo_url = f"/uploads/client_projects/logos/{safe_logo_name}"
+
+    # 3. Handle optional attachments (Files, Images, Videos)
+    saved_attachments = []
+    if attachments:
+        for att in attachments:
+            if att and att.filename:
+                raw_filename = os.path.basename(att.filename)
+                ext = os.path.splitext(raw_filename)[1]
+                safe_att_name = f"att_{uuid.uuid4().hex[:8]}_{raw_filename}"
+                att_path = attachments_dir / safe_att_name
+                content = await att.read()
+                if content:
+                    with open(att_path, "wb") as f:
+                        f.write(content)
+                    saved_attachments.append({
+                        "name": raw_filename,
+                        "url": f"/uploads/client_projects/attachments/{safe_att_name}",
+                        "size": len(content),
+                        "type": att.content_type or "application/octet-stream"
+                    })
+
+    # 4. Resolve project title if empty
+    final_title = project_title.strip() if project_title and project_title.strip() else None
+    if not final_title:
+        if parsed_services:
+            final_title = f"{', '.join(parsed_services)} Project"
+        else:
+            final_title = "New Client Project"
+
+    # 5. Create database record
+    client_proj = ClientProject(
+        customer_name=customer_name.strip(),
+        customer_email=customer_email.strip().lower(),
+        customer_phone=customer_phone.strip() if customer_phone else None,
+        company_name=company_name.strip() if company_name else None,
+        project_title=final_title,
+        services_selected=json.dumps(parsed_services),
+        requirements=requirements.strip(),
+        logo_url=logo_url,
+        attachment_files=json.dumps(saved_attachments),
+        external_links=external_links.strip() if external_links else None,
+        timeline=timeline.strip() if timeline else "Standard (1-2 Weeks)",
+        status="Under Review",
+        lead_architect="Hafiz Ahmad Raza"
+    )
+    db.add(client_proj)
+    await db.commit()
+    await db.refresh(client_proj)
+
+    # 6. Dispatch email notification asynchronously
+    try:
+        await send_project_creation_notifications(
+            client_name=client_proj.customer_name,
+            client_email=client_proj.customer_email,
+            project_title=client_proj.project_title,
+            services_list=parsed_services,
+            requirements=client_proj.requirements,
+            logo_url=client_proj.logo_url,
+            attachments_count=len(saved_attachments)
+        )
+    except Exception as e:
+        logger.warning(f"Could not dispatch project notifications: {e}")
+
+    return {
+        "success": True,
+        "message": f"Project '{final_title}' successfully submitted! Hafiz Ahmad Raza has received your scope.",
+        "project": {
+            "id": client_proj.id,
+            "title": client_proj.project_title,
+            "project_title": client_proj.project_title,
+            "customer_name": client_proj.customer_name,
+            "customer_email": client_proj.customer_email,
+            "customer_phone": client_proj.customer_phone,
+            "company_name": client_proj.company_name,
+            "services_selected": parsed_services,
+            "description": client_proj.requirements,
+            "requirements": client_proj.requirements,
+            "logo_url": client_proj.logo_url,
+            "attachment_files": saved_attachments,
+            "external_links": client_proj.external_links,
+            "timeline": client_proj.timeline,
+            "status": client_proj.status,
+            "lead_architect": client_proj.lead_architect,
+            "created_at": client_proj.created_at.isoformat() if client_proj.created_at else None
+        }
+    }
+
+@router.post("/client/projects-json")
+async def create_client_project_json(
+    payload: ClientProjectCreate,
+    db: AsyncSession = Depends(get_db)
+):
+    """Fallback JSON endpoint for programmatic project brief submission."""
+    final_title = payload.project_title.strip() if payload.project_title and payload.project_title.strip() else None
+    if not final_title:
+        if payload.services_selected:
+            final_title = f"{', '.join(payload.services_selected)} Project"
+        else:
+            final_title = "New Client Project"
+
+    client_proj = ClientProject(
+        customer_name=payload.customer_name.strip(),
+        customer_email=payload.customer_email.strip().lower(),
+        customer_phone=payload.customer_phone.strip() if payload.customer_phone else None,
+        company_name=payload.company_name.strip() if payload.company_name else None,
+        project_title=final_title,
+        services_selected=json.dumps(payload.services_selected or []),
+        requirements=payload.requirements.strip(),
+        logo_url=payload.logo_url,
+        attachment_files=json.dumps(payload.attachment_files or []),
+        external_links=payload.external_links.strip() if payload.external_links else None,
+        timeline=payload.timeline or "Standard (1-2 Weeks)",
+        status="Under Review",
+        lead_architect="Hafiz Ahmad Raza"
+    )
+    db.add(client_proj)
+    await db.commit()
+    await db.refresh(client_proj)
+
+    try:
+        await send_project_creation_notifications(
+            client_name=client_proj.customer_name,
+            client_email=client_proj.customer_email,
+            project_title=client_proj.project_title,
+            services_list=payload.services_selected or [],
+            requirements=client_proj.requirements,
+            logo_url=client_proj.logo_url,
+            attachments_count=len(payload.attachment_files or [])
+        )
+    except Exception as e:
+        logger.warning(f"Could not dispatch project notifications: {e}")
+
+    return {
+        "success": True,
+        "message": f"Project '{final_title}' successfully submitted! Hafiz Ahmad Raza has received your scope.",
+        "project": {
+            "id": client_proj.id,
+            "title": client_proj.project_title,
+            "project_title": client_proj.project_title,
+            "customer_name": client_proj.customer_name,
+            "customer_email": client_proj.customer_email,
+            "customer_phone": client_proj.customer_phone,
+            "company_name": client_proj.company_name,
+            "services_selected": payload.services_selected or [],
+            "description": client_proj.requirements,
+            "requirements": client_proj.requirements,
+            "logo_url": client_proj.logo_url,
+            "attachment_files": payload.attachment_files or [],
+            "external_links": client_proj.external_links,
+            "timeline": client_proj.timeline,
+            "status": client_proj.status,
+            "lead_architect": client_proj.lead_architect,
+            "created_at": client_proj.created_at.isoformat() if client_proj.created_at else None
+        }
+    }
 
 @router.get("/client/invoices")
 async def list_client_invoices(customer_email: Optional[str] = None, db: AsyncSession = Depends(get_db)):

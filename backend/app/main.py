@@ -108,6 +108,10 @@ async def proxy_whatsapp_agent(request: Request, path: str):
                 media_type="application/json"
             )
 
+# Ensure uploads directory is always mounted for static assets and client uploads
+os.makedirs("uploads", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
 # Serve built frontend static files if present
 frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
 if os.path.exists(frontend_dist):
@@ -129,8 +133,6 @@ if os.path.exists(frontend_dist):
             return FileResponse(index_path)
         return {"error": "Frontend build index.html not found"}
 
-    os.makedirs("uploads", exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 else:
     @app.get("/")

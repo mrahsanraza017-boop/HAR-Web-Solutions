@@ -310,6 +310,43 @@ class MeetingBookingOut(MeetingBookingCreate):
     class Config:
         from_attributes = True
 
+class ClientProjectCreate(BaseModel):
+    customer_name: str
+    customer_email: str
+    customer_phone: Optional[str] = None
+    company_name: Optional[str] = None
+    project_title: Optional[str] = None
+    services_selected: List[str] = []
+    requirements: str
+    logo_url: Optional[str] = None
+    attachment_files: Optional[List[Dict[str, Any]]] = None
+    external_links: Optional[str] = None
+    timeline: Optional[str] = "Standard (1-2 Weeks)"
+    budget: Optional[str] = None
+
+class ClientProjectOut(BaseModel):
+    id: int
+    customer_name: str
+    customer_email: str
+    customer_phone: Optional[str] = None
+    company_name: Optional[str] = None
+    project_title: str
+    title: Optional[str] = None
+    services_selected: List[str] = []
+    requirements: str
+    description: Optional[str] = None
+    logo_url: Optional[str] = None
+    attachment_files: Optional[List[Dict[str, Any]]] = None
+    external_links: Optional[str] = None
+    timeline: Optional[str] = None
+    budget: Optional[str] = None
+    status: str = "Under Review"
+    lead_architect: str = "Hafiz Ahmad Raza"
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
 class BundleCalculationRequest(BaseModel):
     service_ids: List[str]
     hosting_selection: Optional[str] = "hostinger"  # hostinger or third_party

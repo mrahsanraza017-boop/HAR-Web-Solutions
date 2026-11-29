@@ -4,7 +4,7 @@ import asyncio
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 from app.config import settings
 
@@ -201,3 +201,65 @@ async def send_verification_email(
         "email": to_email,
         "message": f"A 6-digit verification code has been sent to {to_email}. Please check your inbox (and spam folder)."
     }
+
+async def send_project_creation_notifications(
+    client_name: str,
+    client_email: str,
+    project_title: str,
+    services_list: List[str],
+    requirements: str,
+    logo_url: Optional[str] = None,
+    attachments_count: int = 0
+):
+    """Dispatches notification emails to admin and confirmation to client."""
+    is_smtp_ready = bool(settings.SMTP_HOST and settings.SMTP_USER)
+    if not is_smtp_ready:
+        return
+    admin_email = getattr(settings, "ADMIN_EMAIL", None) or "meharhammad994@gmail.com"
+    # 1. Admin Email
+    admin_subject = f"[{settings.BUSINESS_NAME}] 🚀 New Project Brief: {project_title} by {client_name}"
+    services_html = "".join([f"<li style='margin-bottom:4px;'><strong>{s}</strong></li>" for s in services_list])
+    admin_html = f"""
+    <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0f172a; color: #f8fafc; padding: 24px; border-radius: 16px;'>
+        <h2 style='color: #38bdf8; margin-top: 0;'>New Project Brief Submitted</h2>
+        <p>A client has launched a new project sprint from the Client Portal:</p>
+        <div style='background: #1e293b; padding: 16px; border-radius: 12px; margin: 16px 0;'>
+            <p style='margin: 4px 0;'><strong>Client:</strong> {client_name} ({client_email})</p>
+            <p style='margin: 4px 0;'><strong>Project Title:</strong> {project_title}</p>
+            <p style='margin: 4px 0;'><strong>Services Requested:</strong></p>
+            <ul style='margin: 4px 0; padding-left: 20px;'>{services_html}</ul>
+            <p style='margin: 4px 0;'><strong>Brand Logo:</strong> {'Provided (' + logo_url + ')' if logo_url else 'None provided'}</p>
+            <p style='margin: 4px 0;'><strong>Attached Files/Media:</strong> {attachments_count} file(s)</p>
+        </div>
+        <div style='background: #1e293b; padding: 16px; border-radius: 12px; margin: 16px 0;'>
+            <p style='margin-top: 0;'><strong>Requirements & Scope:</strong></p>
+            <p style='white-space: pre-wrap; color: #cbd5e1;'>{requirements}</p>
+        </div>
+        <p style='color: #94a3b8; font-size: 12px;'>Log in to your Admin Studio to manage this client project.</p>
+    </div>
+    """
+    try:
+        await asyncio.to_thread(_send_sync_smtp, admin_email, admin_subject, admin_html)
+    except Exception as e:
+        logger.error(f"Failed to send admin project notification: {e}")
+
+    # 2. Client Confirmation Email
+    client_subject = f"[{settings.BUSINESS_NAME}] We've Received Your Project Brief: {project_title}"
+    client_html = f"""
+    <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0f172a; color: #f8fafc; padding: 24px; border-radius: 16px;'>
+        <h2 style='color: #38bdf8; margin-top: 0;'>Project Brief Received!</h2>
+        <p>Hi {client_name},</p>
+        <p>Thank you for submitting your project brief with {settings.BUSINESS_NAME}. Hafiz Ahmad Raza and our engineering team are reviewing your requirements and assets.</p>
+        <div style='background: #1e293b; padding: 16px; border-radius: 12px; margin: 16px 0;'>
+            <p style='margin: 4px 0;'><strong>Project:</strong> {project_title}</p>
+            <p style='margin: 4px 0;'><strong>Status:</strong> Under Engineering Review</p>
+            <p style='margin: 4px 0;'><strong>Lead Architect:</strong> Hafiz Ahmad Raza</p>
+        </div>
+        <p>You can track real-time milestones and deliverables anytime in your <strong>Client Portal</strong>.</p>
+        <p style='color: #94a3b8; font-size: 12px;'>Best regards,<br/>Hafiz Ahmad Raza & the HAR Web Solutions Team</p>
+    </div>
+    """
+    try:
+        await asyncio.to_thread(_send_sync_smtp, client_email, client_subject, client_html)
+    except Exception as e:
+        logger.error(f"Failed to send client confirmation email: {e}")
