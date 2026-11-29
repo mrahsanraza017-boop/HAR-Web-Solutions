@@ -15,7 +15,8 @@
     "verification_code_expires_at": null,
     "reset_code": null,
     "reset_code_expires_at": null,
-    "last_login_at": null
+    "last_login_at": null,
+    "avatar_url": null
   },
   {
     "id": 2,
@@ -33,7 +34,8 @@
     "verification_code_expires_at": null,
     "reset_code": "932491",
     "reset_code_expires_at": "2026-11-23 20:11:01.279398",
-    "last_login_at": "2026-11-23 19:03:34.484898"
+    "last_login_at": "2026-11-23 19:03:34.484898",
+    "avatar_url": null
   },
   {
     "id": 3,
@@ -51,6 +53,7 @@
     "verification_code_expires_at": null,
     "reset_code": null,
     "reset_code_expires_at": null,
-    "last_login_at": "2026-11-25 00:06:41.663612"
+    "last_login_at": "2026-11-25 00:06:41.663612",
+    "avatar_url": null
   }
 ]

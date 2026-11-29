@@ -355,7 +355,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
   const [settingsSuccess, setSettingsSuccess] = useState('');
   const [settingsError, setSettingsError] = useState('');
 
-  // Sync settings inputs when currentUser changes
+  // Sync settings inputs and broadcast auth/avatar changes across public website navbar and portal
   useEffect(() => {
     if (currentUser) {
       setSettingsName(currentUser.name || '');
@@ -363,6 +363,13 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
       setSettingsCompany(currentUser.company_name || '');
       setSettingsPhone(currentUser.phone || '');
       setSettingsAvatarUrl(currentUser.avatar_url || '');
+      try {
+        window.dispatchEvent(new CustomEvent('har_client_auth_change', { detail: currentUser }));
+      } catch (e) {}
+    } else {
+      try {
+        window.dispatchEvent(new CustomEvent('har_client_auth_change', { detail: null }));
+      } catch (e) {}
     }
   }, [currentUser]);
 

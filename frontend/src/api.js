@@ -1170,6 +1170,31 @@ export async function fetchAuthPublicConfig() {
   return res.json();
 }
 
+// Google Drive Database Cloud Sync & Rehydration Shield
+export async function fetchGoogleDriveStatus() {
+  const res = await fetch(`${BASE_URL}/database/google-drive-status`);
+  if (!res.ok) throw new Error('Failed to retrieve Google Drive status');
+  return res.json();
+}
+
+export async function syncGoogleDriveDatabase() {
+  const res = await fetch(`${BASE_URL}/database/google-drive-sync`, {
+    method: 'POST'
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Failed to sync to Google Drive vault');
+  return data;
+}
+
+export async function restoreGoogleDriveDatabase() {
+  const res = await fetch(`${BASE_URL}/database/google-drive-restore`, {
+    method: 'POST'
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Failed to restore from Google Drive vault');
+  return data;
+}
+
 // Admin Portal Authentication
 export async function adminGetStatus() {
   const res = await fetch(`${BASE_URL}/auth/admin/status`);

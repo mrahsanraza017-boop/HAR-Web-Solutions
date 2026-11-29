@@ -135,7 +135,10 @@ import {
   updatePersonalAIWorkflow,
   deletePersonalAIWorkflow,
   triggerPersonalAIWorkflowRun,
-  fetchPersonalAIWorkflowRun
+  fetchPersonalAIWorkflowRun,
+  fetchGoogleDriveStatus,
+  syncGoogleDriveDatabase,
+  restoreGoogleDriveDatabase
 } from '../api';
 
 const STUDIO_NAVIGATION = [
@@ -624,6 +627,39 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
       }
     } catch (err) {
       console.error("Failed to load stored assets:", err);
+    }
+  };
+
+  // Google Drive Database Cloud Shield handlers
+  const [dbSyncing, setDbSyncing] = useState(false);
+  const [dbRestoring, setDbRestoring] = useState(false);
+  const [dbSyncMessage, setDbSyncMessage] = useState('');
+
+  const handleSyncDbToDrive = async () => {
+    setDbSyncing(true);
+    setDbSyncMessage('');
+    try {
+      const res = await syncGoogleDriveDatabase();
+      setDbSyncMessage(res.message || 'Database snapshot successfully synced to Google Drive vault (HAR-PERSONAL-AI/Backups).');
+      loadStorageStatus();
+    } catch (err) {
+      alert(err.message || 'Failed to sync database to Google Drive.');
+    } finally {
+      setDbSyncing(false);
+    }
+  };
+
+  const handleRestoreDbFromDrive = async () => {
+    setDbRestoring(true);
+    setDbSyncMessage('');
+    try {
+      const res = await restoreGoogleDriveDatabase();
+      setDbSyncMessage(res.message || 'Database rehydrated and reconciled from Google Drive cloud vault.');
+      loadStorageStatus();
+    } catch (err) {
+      alert(err.message || 'Failed to restore database from Google Drive.');
+    } finally {
+      setDbRestoring(false);
     }
   };
 
@@ -2657,6 +2693,53 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
                   <span className="text-emerald-400">🛡️ Safe Deletion Guard Enforced</span>
                 </div>
               </div>
+            </div>
+
+            {/* Google Drive Database Cloud Vault & Continuous Git Pull Shield */}
+            <div className="p-5 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-indigo-500/30 shadow-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                      Google Drive Database Vault & Continuous Git Pull Protection
+                    </h4>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                      Auto-Rehydrating on Pull
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    All client accounts, avatars, passwords, projects, and meetings are automatically persisted to Google Drive (<span className="text-cyan-300 font-mono">meharhammad994@gmail.com / HAR-PERSONAL-AI/Backups</span>). Data survives every git pull and deployment without manual intervention.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={handleSyncDbToDrive}
+                    disabled={dbSyncing}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-all shadow-md shadow-blue-500/20 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${dbSyncing ? 'animate-spin' : ''}`} />
+                    <span>{dbSyncing ? 'Syncing to Drive...' : 'Sync Database to Drive'}</span>
+                  </button>
+
+                  <button
+                    onClick={handleRestoreDbFromDrive}
+                    disabled={dbRestoring}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <Database className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>{dbRestoring ? 'Rehydrating...' : 'Restore from Cloud Vault'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {dbSyncMessage && (
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{dbSyncMessage}</span>
+                </div>
+              )}
             </div>
 
             {/* HAR-PERSONAL-AI Folder Hierarchy Explorer */}

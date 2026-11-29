@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Header, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Header, status, Request, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from datetime import datetime, timezone, timedelta
@@ -947,6 +947,68 @@ async def client_update_profile(
         "success": True,
         "message": "Your profile and security settings have been updated successfully.",
         "token": refreshed_token,
+        "user": {
+            "id": customer.id,
+            "name": customer.name,
+            "email": customer.email,
+            "company_name": customer.company_name,
+            "phone": customer.phone,
+            "avatar_url": customer.avatar_url,
+            "role": "client"
+        }
+    }
+
+@router.post("/client/upload-avatar")
+async def client_upload_avatar(
+    avatar: UploadFile = File(...),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db)
+):
+    """Uploads and associates a profile picture with the authenticated client."""
+    token_str = None
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split("Bearer ")[1].strip()
+    token_payload = decode_auth_token(token_str) if token_str else None
+
+    if not token_payload or token_payload.get("role") != "client":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or invalid authentication token. Please sign in again."
+        )
+
+    user_id = token_payload.get("id")
+    customer = await db.get(CustomerAccount, user_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client account not found.")
+
+    if not avatar.filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No file uploaded.")
+
+    ext = avatar.filename.split(".")[-1].lower() if "." in avatar.filename else "jpg"
+    if ext not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid image file extension.")
+
+    import os
+    upload_dir = os.path.join(os.getcwd(), "uploads", "avatars")
+    os.makedirs(upload_dir, exist_ok=True)
+    filename = f"avatar_{customer.id}_{int(datetime.now().timestamp())}.{ext}"
+    file_path = os.path.join(upload_dir, filename)
+
+    content = await avatar.read()
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+    avatar_url = f"/uploads/avatars/{filename}"
+    customer.avatar_url = avatar_url
+    await db.commit()
+    await db.refresh(customer)
+
+    refreshed_token = create_auth_token(customer.id, "client", customer.email, customer.name)
+    return {
+        "success": True,
+        "avatar_url": avatar_url,
+        "token": refreshed_token,
+        "message": "Profile picture uploaded successfully.",
         "user": {
             "id": customer.id,
             "name": customer.name,

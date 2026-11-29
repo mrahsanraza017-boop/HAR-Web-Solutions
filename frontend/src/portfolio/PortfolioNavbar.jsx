@@ -14,17 +14,30 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
   const [clientUser, setClientUser] = useState(null);
 
   useEffect(() => {
-    try {
-      const savedUser = localStorage.getItem('har_client_user');
-      const savedToken = localStorage.getItem('har_client_token');
-      if (savedToken && savedUser) {
-        setClientUser(JSON.parse(savedUser));
-      } else {
+    const loadClientUser = () => {
+      try {
+        const savedUser = localStorage.getItem('har_client_user');
+        const savedToken = localStorage.getItem('har_client_token');
+        if (savedToken && savedUser) {
+          setClientUser(JSON.parse(savedUser));
+        } else {
+          setClientUser(null);
+        }
+      } catch (e) {
         setClientUser(null);
       }
-    } catch (e) {
-      setClientUser(null);
-    }
+    };
+
+    loadClientUser();
+
+    // Listen for real-time auth and profile updates across the whole site
+    window.addEventListener('storage', loadClientUser);
+    window.addEventListener('har_client_auth_change', loadClientUser);
+
+    return () => {
+      window.removeEventListener('storage', loadClientUser);
+      window.removeEventListener('har_client_auth_change', loadClientUser);
+    };
   }, [currentPage]);
 
   // All core navigation pages for the center button-like header
@@ -113,12 +126,21 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
             }`}
           >
             <div className="relative flex items-center justify-center">
-              <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black ${
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black overflow-hidden ${
                 isClientLoggedIn
-                  ? 'bg-gradient-to-tr from-emerald-500 to-teal-500 text-white shadow-sm'
+                  ? 'bg-gradient-to-tr from-emerald-500 to-teal-500 text-white shadow-sm ring-1 ring-emerald-400/50'
                   : 'bg-gradient-to-tr from-blue-600 to-indigo-600 text-white'
               }`}>
-                {isClientLoggedIn && clientUser?.name ? (
+                {isClientLoggedIn && clientUser?.avatar_url ? (
+                  <img
+                    src={clientUser.avatar_url}
+                    alt={clientUser.name || 'User'}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : isClientLoggedIn && clientUser?.name ? (
                   clientUser.name.slice(0, 2).toUpperCase()
                 ) : (
                   <User className="w-3.5 h-3.5" />
@@ -151,10 +173,19 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
             }`}
           >
             <div className="relative flex items-center justify-center">
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black ${
-                isClientLoggedIn ? 'bg-emerald-500 text-white' : 'bg-blue-600 text-white'
+              <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-black overflow-hidden ${
+                isClientLoggedIn ? 'bg-emerald-500 text-white ring-1 ring-emerald-400/50' : 'bg-blue-600 text-white'
               }`}>
-                {isClientLoggedIn && clientUser?.name ? (
+                {isClientLoggedIn && clientUser?.avatar_url ? (
+                  <img
+                    src={clientUser.avatar_url}
+                    alt={clientUser.name || 'User'}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : isClientLoggedIn && clientUser?.name ? (
                   clientUser.name.slice(0, 2).toUpperCase()
                 ) : (
                   <User className="w-3 h-3" />
