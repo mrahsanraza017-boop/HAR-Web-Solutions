@@ -1122,6 +1122,37 @@ export async function clientGoogleAuth(payload) {
   return data;
 }
 
+export async function clientUpdateProfile(payload, token) {
+  const t = token || localStorage.getItem('har_client_token');
+  const res = await fetch(`${BASE_URL}/auth/client/update-profile`, {
+    method: 'POST',
+    headers: { 
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${t}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Failed to update profile settings');
+  return data;
+}
+
+export async function clientUploadAvatar(file, token) {
+  const t = token || localStorage.getItem('har_client_token');
+  const formData = new FormData();
+  formData.append('avatar', file);
+  const res = await fetch(`${BASE_URL}/auth/client/upload-avatar`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${t}`
+    },
+    body: formData
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Failed to upload profile picture');
+  return data;
+}
+
 export async function adminGoogleAuth(payload) {
   const res = await fetch(`${BASE_URL}/auth/admin/google`, {
     method: 'POST',

@@ -32,7 +32,13 @@ import {
   Paperclip,
   Check,
   Layers,
-  Download
+  Download,
+  Settings,
+  Camera,
+  Eye,
+  EyeOff,
+  Save,
+  RefreshCw
 } from 'lucide-react';
 import { 
   clientRegister,
@@ -43,6 +49,8 @@ import {
   clientResetPassword,
   clientGetMe,
   clientGoogleAuth,
+  clientUpdateProfile,
+  clientUploadAvatar,
   fetchBookedMeetings,
   fetchClientProjects,
   fetchClientInvoices,
@@ -327,10 +335,43 @@ const SERVICE_CATEGORIES = [
   }
 ];
 
-export default function CustomerPortalSection({ onBookMeeting, onExploreProjects, onNavigate }) {
+export default function CustomerPortalSection({ onBookMeeting, onExploreProjects, onNavigate, onAuthStateChange }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
-  const [activeTab, setActiveTab] = useState('projects'); // 'projects' | 'meetings' | 'invoices'
+  const [activeTab, setActiveTab] = useState('projects'); // 'projects' | 'meetings' | 'invoices' | 'settings'
+
+  // Settings Tab States
+  const [settingsName, setSettingsName] = useState('');
+  const [settingsEmail, setSettingsEmail] = useState('');
+  const [settingsCompany, setSettingsCompany] = useState('');
+  const [settingsPhone, setSettingsPhone] = useState('');
+  const [settingsAvatarUrl, setSettingsAvatarUrl] = useState('');
+  const [settingsCurrentPassword, setSettingsCurrentPassword] = useState('');
+  const [settingsNewPassword, setSettingsNewPassword] = useState('');
+  const [settingsConfirmPassword, setSettingsConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsSuccess, setSettingsSuccess] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+
+  // Sync settings inputs when currentUser changes
+  useEffect(() => {
+    if (currentUser) {
+      setSettingsName(currentUser.name || '');
+      setSettingsEmail(currentUser.email || '');
+      setSettingsCompany(currentUser.company_name || '');
+      setSettingsPhone(currentUser.phone || '');
+      setSettingsAvatarUrl(currentUser.avatar_url || '');
+    }
+  }, [currentUser]);
+
+  // Notify parent of authentication state change
+  useEffect(() => {
+    if (onAuthStateChange) {
+      onAuthStateChange(isLoggedIn);
+    }
+  }, [isLoggedIn, onAuthStateChange]);
 
   // Auth Card Modes: 'login' | 'register' | 'verify' | 'forgot' | 'reset'
   const [authMode, setAuthMode] = useState('login');
@@ -852,6 +893,108 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     }
   };
 
+  // 8. Client Profile & Settings Handlers
+  const PRESET_AVATARS = [
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80'
+  ];
+
+  const handleAvatarFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSettingsError('');
+    setSettingsSuccess('');
+
+    // Instant local preview
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSettingsAvatarUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+
+    try {
+      setSettingsSaving(true);
+      const res = await clientUploadAvatar(file);
+      if (res.success && res.avatar_url) {
+        setSettingsAvatarUrl(res.avatar_url);
+        if (res.user) {
+          setCurrentUser(res.user);
+          localStorage.setItem('har_client_user', JSON.stringify(res.user));
+        }
+        if (res.token) {
+          localStorage.setItem('har_client_token', res.token);
+        }
+        setSettingsSuccess('Profile picture uploaded and updated successfully!');
+      }
+    } catch (err) {
+      console.warn('Avatar direct upload notice:', err);
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    setSettingsError('');
+    setSettingsSuccess('');
+
+    if (!settingsName.trim()) {
+      setSettingsError('Full name cannot be empty.');
+      return;
+    }
+    if (!settingsEmail.trim() || !settingsEmail.includes('@')) {
+      setSettingsError('Please provide a valid email address.');
+      return;
+    }
+
+    if (settingsNewPassword) {
+      if (settingsNewPassword.length < 6) {
+        setSettingsError('New password must be at least 6 characters long.');
+        return;
+      }
+      if (settingsNewPassword !== settingsConfirmPassword) {
+        setSettingsError('New password and password confirmation do not match.');
+        return;
+      }
+    }
+
+    setSettingsSaving(true);
+    try {
+      const payload = {
+        name: settingsName.trim(),
+        email: settingsEmail.trim().toLowerCase(),
+        company_name: settingsCompany.trim() || undefined,
+        phone: settingsPhone.trim() || undefined,
+        avatar_url: settingsAvatarUrl || undefined,
+        current_password: settingsCurrentPassword || undefined,
+        new_password: settingsNewPassword || undefined
+      };
+
+      const res = await clientUpdateProfile(payload);
+      if (res.success) {
+        setSettingsSuccess(res.message || 'Profile and security settings saved successfully!');
+        if (res.user) {
+          setCurrentUser(res.user);
+          localStorage.setItem('har_client_user', JSON.stringify(res.user));
+        }
+        if (res.token) {
+          localStorage.setItem('har_client_token', res.token);
+        }
+        setSettingsCurrentPassword('');
+        setSettingsNewPassword('');
+        setSettingsConfirmPassword('');
+      }
+    } catch (err) {
+      setSettingsError(err.message || 'Failed to update profile settings.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   return (
     <section id="customer-portal" className="py-20 relative bg-slate-950/80 border-t border-slate-800/80">
       
@@ -1296,20 +1439,58 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
             
             {/* Top Workspace Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-800 gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-black text-white">Welcome back, {currentUser?.name}!</h3>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                    Verified Client Account
-                  </span>
+              <div className="flex items-center gap-4">
+                {/* Profile Picture with Quick Settings / Change Trigger */}
+                <div 
+                  onClick={() => setActiveTab('settings')}
+                  className="relative group cursor-pointer shrink-0"
+                  title="Click to change your profile picture in Settings"
+                >
+                  {currentUser?.avatar_url ? (
+                    <img
+                      src={currentUser.avatar_url}
+                      alt={currentUser.name}
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-slate-700 group-hover:border-blue-500 shadow-md shadow-blue-500/20 transition-all"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 border-2 border-slate-700 group-hover:border-blue-400 flex items-center justify-center text-white font-black text-xl shadow-md transition-all">
+                      {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'C'}
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-slate-950/70 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
+                    <Camera className="w-5 h-5 text-blue-400 drop-shadow" />
+                  </div>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {currentUser?.company_name || 'Enterprise Client'} &bull; {currentUser?.email}
-                </p>
+
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-black text-white">Welcome back, {currentUser?.name}!</h3>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                      Verified Client Account
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-2">
+                    <span>{currentUser?.company_name || 'Enterprise Client'}</span>
+                    <span>&bull;</span>
+                    <span className="font-mono text-slate-300">{currentUser?.email}</span>
+                  </p>
+                </div>
               </div>
 
               <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => setActiveTab('settings')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeTab === 'settings'
+                      ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/30'
+                      : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700'
+                  }`}
+                  title="Manage profile, picture, email and password"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Settings</span>
+                </button>
                 <button
                   onClick={handleLogout}
                   className="px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors cursor-pointer"
@@ -1327,22 +1508,24 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
             </div>
 
             {/* Sub-tab Navigation */}
-            <div className="flex items-center gap-2 border-b border-slate-800/80 pb-2 text-xs">
+            <div className="flex items-center gap-2 border-b border-slate-800/80 pb-2 text-xs overflow-x-auto">
               {[
                 { id: 'projects', label: `Active Projects (${projects.length})` },
                 { id: 'meetings', label: `Scheduled Google Meets (${meetings.length})` },
-                { id: 'invoices', label: `Invoices & Statements (${invoices.length})` }
+                { id: 'invoices', label: `Invoices & Statements (${invoices.length})` },
+                { id: 'settings', label: `Account Settings`, icon: Settings }
               ].map(t => (
                 <button
                   key={t.id}
                   onClick={() => setActiveTab(t.id)}
-                  className={`px-4 py-2 rounded-xl font-bold transition-all cursor-pointer ${
+                  className={`px-4 py-2 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                     activeTab === t.id
                       ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
                   }`}
                 >
-                  {t.label}
+                  {t.icon && <t.icon className="w-3.5 h-3.5" />}
+                  <span>{t.label}</span>
                 </button>
               ))}
             </div>
@@ -1710,6 +1893,327 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                     </div>
                   ))
                 )}
+              </div>
+            )}
+
+            {/* ================= SETTINGS TAB ================= */}
+            {activeTab === 'settings' && (
+              <div className="space-y-8 animate-in fade-in duration-200">
+                {/* Header notice */}
+                <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Settings className="w-4 h-4 text-blue-400" />
+                      <span>Account Settings & Profile Security</span>
+                    </h4>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Update your workspace profile picture, full name, login email address, and security credentials.
+                    </p>
+                  </div>
+                  {currentUser?.avatar_url && (
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 flex items-center gap-1 shrink-0">
+                      <CheckCircle2 className="w-3 h-3 text-blue-400" />
+                      Active Avatar Connected
+                    </span>
+                  )}
+                </div>
+
+                {/* Notifications */}
+                {settingsSuccess && (
+                  <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-start gap-2.5 shadow-lg">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <span className="font-medium">{settingsSuccess}</span>
+                  </div>
+                )}
+
+                {settingsError && (
+                  <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 shadow-lg">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span className="font-medium">{settingsError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveSettings} className="space-y-8">
+                  {/* 1. Profile Picture Manager */}
+                  <div className="p-6 rounded-2xl bg-slate-950/60 border border-slate-800/80 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h5 className="text-xs font-bold text-white uppercase tracking-wider">Profile Picture</h5>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Upload your photo, select a modern avatar, or keep your authenticated Google account image.
+                        </p>
+                      </div>
+                      {settingsAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsAvatarUrl('')}
+                          className="text-[11px] text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove Photo</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center gap-6 pt-2">
+                      {/* Avatar Preview */}
+                      <div className="relative group">
+                        {settingsAvatarUrl ? (
+                          <img
+                            src={settingsAvatarUrl}
+                            alt="Profile Avatar"
+                            className="w-20 h-20 rounded-3xl object-cover border-2 border-blue-500/60 shadow-xl shadow-blue-500/20"
+                          />
+                        ) : (
+                          <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 border-2 border-slate-700 flex items-center justify-center text-white text-2xl font-black shadow-xl shadow-blue-500/20">
+                            {settingsName ? settingsName.charAt(0).toUpperCase() : 'C'}
+                          </div>
+                        )}
+                        <label 
+                          htmlFor="avatar-file-input"
+                          className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-lg cursor-pointer transition-all hover:scale-105"
+                          title="Upload new image"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                        </label>
+                        <input
+                          id="avatar-file-input"
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleAvatarFileSelect}
+                        />
+                      </div>
+
+                      {/* Upload Controls & Quick Presets */}
+                      <div className="space-y-3 flex-1 text-center sm:text-left">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="avatar-file-input"
+                            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700 cursor-pointer transition-all flex items-center gap-1.5"
+                          >
+                            <UploadCloud className="w-3.5 h-3.5 text-blue-400" />
+                            <span>Upload from Device (PNG, JPG, WEBP)</span>
+                          </label>
+                          {settingsAvatarUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setSettingsAvatarUrl(`https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(settingsName || 'Client')}`)}
+                              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-medium border border-slate-800 transition-colors cursor-pointer"
+                            >
+                              Use Initials
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Presets */}
+                        <div className="space-y-1.5 pt-1">
+                          <span className="text-[10px] uppercase font-mono text-slate-500 block">Or Choose a Quick Preset:</span>
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                            {PRESET_AVATARS.map((pAv, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setSettingsAvatarUrl(pAv)}
+                                className={`relative rounded-xl overflow-hidden border-2 transition-all p-0.5 cursor-pointer shrink-0 ${
+                                  settingsAvatarUrl === pAv ? 'border-blue-500 scale-105' : 'border-slate-800 hover:border-slate-600'
+                                }`}
+                              >
+                                <img src={pAv} alt={`Preset ${idx + 1}`} className="w-8 h-8 rounded-lg object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Personal & Account Information */}
+                  <div className="p-6 rounded-2xl bg-slate-950/60 border border-slate-800/80 space-y-4">
+                    <h5 className="text-xs font-bold text-white uppercase tracking-wider">Account Credentials & Contact</h5>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {/* Name */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Full Name <span className="text-rose-400">*</span>
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            required
+                            value={settingsName}
+                            onChange={(e) => setSettingsName(e.target.value)}
+                            placeholder="e.g., Hafiz Ahmad Raza"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Email */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Account Email (Portal Login) <span className="text-rose-400">*</span>
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            required
+                            value={settingsEmail}
+                            onChange={(e) => setSettingsEmail(e.target.value)}
+                            placeholder="yourname@gmail.com"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors font-mono"
+                          />
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Changing your email updates where project status updates and login access codes are sent.
+                        </p>
+                      </div>
+
+                      {/* Company Name */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Company / Business Name (Optional)
+                        </label>
+                        <div className="relative">
+                          <Briefcase className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={settingsCompany}
+                            onChange={(e) => setSettingsCompany(e.target.value)}
+                            placeholder="e.g., Nexus Innovations"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Phone / WhatsApp */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Phone / WhatsApp Number (Optional)
+                        </label>
+                        <div className="relative">
+                          <PhoneCall className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="tel"
+                            value={settingsPhone}
+                            onChange={(e) => setSettingsPhone(e.target.value)}
+                            placeholder="e.g., +1 (555) 019-2834"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors font-mono"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Security & Password Change */}
+                  <div className="p-6 rounded-2xl bg-slate-950/60 border border-slate-800/80 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h5 className="text-xs font-bold text-white uppercase tracking-wider">Access Security & Password</h5>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Change or establish your password for logging into your client workspace.
+                        </p>
+                      </div>
+                      <KeyRound className="w-4 h-4 text-orange-400" />
+                    </div>
+
+                    <div className="space-y-3.5 pt-1">
+                      {/* Current Password */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Current Password (Leave blank if you authenticated with Google)
+                        </label>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type={showCurrentPassword ? "text" : "password"}
+                            value={settingsCurrentPassword}
+                            onChange={(e) => setSettingsCurrentPassword(e.target.value)}
+                            placeholder="Enter current password if set"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                          >
+                            {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {/* New Password */}
+                        <div>
+                          <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                            New Password
+                          </label>
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type={showNewPassword ? "text" : "password"}
+                              value={settingsNewPassword}
+                              onChange={(e) => setSettingsNewPassword(e.target.value)}
+                              placeholder="Minimum 6 characters"
+                              className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPassword(!showNewPassword)}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                            >
+                              {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Confirm New Password */}
+                        <div>
+                          <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                            Confirm New Password
+                          </label>
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="password"
+                              value={settingsConfirmPassword}
+                              onChange={(e) => setSettingsConfirmPassword(e.target.value)}
+                              placeholder="Re-enter new password"
+                              className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 transition-colors"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Save Button Row */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+                    <p className="text-xs text-slate-400">
+                      All account changes persist automatically in our encrypted database vault.
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={settingsSaving}
+                      className="w-full sm:w-auto px-7 py-3 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:brightness-110 text-white font-bold text-xs shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
+                    >
+                      {settingsSaving ? (
+                        <>
+                          <RotateCw className="w-4 h-4 animate-spin" />
+                          <span>Saving Changes...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          <span>Save Settings & Update Profile</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
 

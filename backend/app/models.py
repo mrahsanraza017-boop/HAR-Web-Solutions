@@ -250,6 +250,7 @@ class CustomerAccount(Base):
     reset_code = Column(String(20), nullable=True)
     reset_code_expires_at = Column(DateTime, nullable=True)
     last_login_at = Column(DateTime, nullable=True)
+    avatar_url = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utcnow)
 

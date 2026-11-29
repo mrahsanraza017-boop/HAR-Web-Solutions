@@ -19,6 +19,7 @@ from app.services.email_service import send_verification_email
 from app.schemas import (
     ClientRegisterRequest,
     ClientLoginRequest,
+    ClientUpdateProfileRequest,
     AdminRegisterRequest,
     AdminLoginRequest,
     AdminVerifyDeviceRequest,
@@ -834,6 +835,7 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
     google_user = await verify_google_identity(payload)
     email_clean = google_user["email"]
     name_clean = google_user["name"]
+    picture_clean = google_user.get("picture")
 
     res = await db.execute(select(CustomerAccount).where(CustomerAccount.email == email_clean))
     customer = res.scalar_one_or_none()
@@ -843,6 +845,8 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
         customer.verification_code = None
         if (not customer.name or customer.name == "Client") and name_clean:
             customer.name = name_clean
+        if picture_clean:
+            customer.avatar_url = picture_clean
     else:
         # Create new verified client account with Google
         customer = CustomerAccount(
@@ -850,6 +854,7 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
             email=email_clean,
             password_hash=None,
             is_verified=True,
+            avatar_url=picture_clean,
             status="ACTIVE"
         )
         db.add(customer)
@@ -867,9 +872,90 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
             "email": customer.email,
             "company_name": customer.company_name,
             "phone": customer.phone,
+            "avatar_url": customer.avatar_url,
             "role": "client"
         },
         "message": f"Welcome, {customer.name}! Signed in successfully with Google."
+    }
+
+@router.post("/client/update-profile")
+async def client_update_profile(
+    payload: ClientUpdateProfileRequest,
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db)
+):
+    """Updates client name, email, avatar, company, phone, and optional password."""
+    token_str = None
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split("Bearer ")[1].strip()
+    token_payload = decode_auth_token(token_str) if token_str else None
+
+    if not token_payload or token_payload.get("role") != "client":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or invalid authentication token. Please sign in again."
+        )
+
+    user_id = token_payload.get("id")
+    customer = await db.get(CustomerAccount, user_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client account not found.")
+
+    new_name = payload.name.strip()
+    new_email = payload.email.strip().lower()
+
+    if not new_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Full name cannot be empty.")
+    if not new_email or "@" not in new_email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A valid email address is required.")
+
+    if new_email != customer.email.lower():
+        conflict_res = await db.execute(
+            select(CustomerAccount).where(CustomerAccount.email == new_email, CustomerAccount.id != customer.id)
+        )
+        if conflict_res.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This email address is already associated with another account."
+            )
+
+    if payload.new_password:
+        if len(payload.new_password) < 6:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New password must be at least 6 characters.")
+        if customer.password_hash:
+            if not payload.current_password or not verify_password(payload.current_password, customer.password_hash):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Current password is incorrect. Please re-enter your current password."
+                )
+        customer.password_hash = hash_password(payload.new_password)
+
+    customer.name = new_name
+    customer.email = new_email
+    if payload.company_name is not None:
+        customer.company_name = payload.company_name.strip() or None
+    if payload.phone is not None:
+        customer.phone = payload.phone.strip() or None
+    if payload.avatar_url is not None:
+        customer.avatar_url = payload.avatar_url.strip() or None
+
+    await db.commit()
+    await db.refresh(customer)
+
+    refreshed_token = create_auth_token(customer.id, "client", customer.email, customer.name)
+    return {
+        "success": True,
+        "message": "Your profile and security settings have been updated successfully.",
+        "token": refreshed_token,
+        "user": {
+            "id": customer.id,
+            "name": customer.name,
+            "email": customer.email,
+            "company_name": customer.company_name,
+            "phone": customer.phone,
+            "avatar_url": customer.avatar_url,
+            "role": "client"
+        }
     }
 
 @router.post("/admin/google")

@@ -88,6 +88,7 @@ function resolve_persistent_data_directory(): string {
                 @mkdir($dir . '/vault', 0755, true);
                 @mkdir($dir . '/backups', 0755, true);
                 @mkdir($dir . '/uploads', 0755, true);
+                @mkdir($dir . '/uploads/avatars', 0755, true);
                 @mkdir($dir . '/uploads/client_projects', 0755, true);
                 @mkdir($dir . '/uploads/client_projects/logos', 0755, true);
                 @mkdir($dir . '/uploads/client_projects/attachments', 0755, true);
@@ -196,8 +197,8 @@ function auto_rehydrate_vault_if_needed(PDO $db, string $persistent_dir) {
                 if (is_array($accounts)) {
                     $insert_stmt = $db->prepare("
                         INSERT OR IGNORE INTO customer_accounts 
-                        (id, name, email, password_hash, phone, company_name, status, is_verified, verification_code, verification_code_expires_at, reset_code, reset_code_expires_at, last_login_at, notes, created_at)
-                        VALUES (:id, :name, :email, :password_hash, :phone, :company_name, :status, :is_verified, :verification_code, :verification_code_expires_at, :reset_code, :reset_code_expires_at, :last_login_at, :notes, :created_at)
+                        (id, name, email, password_hash, phone, company_name, status, is_verified, verification_code, verification_code_expires_at, reset_code, reset_code_expires_at, last_login_at, avatar_url, notes, created_at)
+                        VALUES (:id, :name, :email, :password_hash, :phone, :company_name, :status, :is_verified, :verification_code, :verification_code_expires_at, :reset_code, :reset_code_expires_at, :last_login_at, :avatar_url, :notes, :created_at)
                     ");
                     foreach ($accounts as $acc) {
                         if (empty($acc['email'])) continue;
@@ -215,6 +216,7 @@ function auto_rehydrate_vault_if_needed(PDO $db, string $persistent_dir) {
                             ':reset_code' => $acc['reset_code'] ?? null,
                             ':reset_code_expires_at' => $acc['reset_code_expires_at'] ?? null,
                             ':last_login_at' => $acc['last_login_at'] ?? null,
+                            ':avatar_url' => $acc['avatar_url'] ?? null,
                             ':notes' => $acc['notes'] ?? null,
                             ':created_at' => $acc['created_at'] ?? date('Y-m-d H:i:s')
                         ]);
@@ -310,7 +312,7 @@ function sync_persistent_uploads_to_public(string $persistent_dir) {
         $pub_root = __DIR__ . '/../uploads';
         if (!is_dir($persist_root)) return;
         
-        $subdirs = ['client_projects/logos', 'client_projects/attachments'];
+        $subdirs = ['client_projects/logos', 'client_projects/attachments', 'avatars'];
         foreach ($subdirs as $sd) {
             $src = $persist_root . '/' . $sd;
             $dst = $pub_root . '/' . $sd;
@@ -429,6 +431,7 @@ try {
         reset_code VARCHAR(20),
         reset_code_expires_at DATETIME,
         last_login_at DATETIME,
+        avatar_url TEXT,
         notes TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -445,6 +448,7 @@ try {
         'reset_code' => 'VARCHAR(20)',
         'reset_code_expires_at' => 'DATETIME',
         'last_login_at' => 'DATETIME',
+        'avatar_url' => 'TEXT',
         'notes' => 'TEXT'
     ];
     foreach ($ca_upgrade_cols as $c_col => $c_def) {
@@ -1197,6 +1201,7 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && $method =
         "smtp_from" => get_sys_config($db, 'smtp_from', 'HAR Web Solutions <support@harwebsolutions.site>'),
         "smtp_tls" => get_sys_config($db, 'smtp_tls', 'true') === 'true',
         "smtp_configured" => true,
+        "google_client_id" => get_sys_config($db, 'google_client_id', ''),
         "auth_secret_key_configured" => true,
         "auth_secret_key_masked" => "b389********6637"
     ]);
@@ -1214,6 +1219,7 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
         'whatsapp_gateway_key', 'whatsapp_delay_seconds', 'whatsapp_custom_template',
         'whatsapp_chatbot_enabled', 'whatsapp_chatbot_persona', 'owner_availability',
         'business_name', 'business_owner', 'owner_titles', 'google_meet_default_link',
+        'google_client_id',
         'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_tls'
     ];
 
@@ -3153,7 +3159,7 @@ if (preg_match('#^portfolio/chat/sessions/(.+)$#', $sub_path, $matches)) {
 // C. CLIENT PORTAL AUTHENTICATION & DELIVERABLES
 // ==========================================
 
-function create_client_auth_token($id, $email, $name, $company = null, $phone = null) {
+function create_client_auth_token($id, $email, $name, $company = null, $phone = null, $avatar_url = null) {
     $payload = [
         "sub" => (string)$id,
         "id" => (int)$id,
@@ -3161,6 +3167,7 @@ function create_client_auth_token($id, $email, $name, $company = null, $phone = 
         "name" => (string)$name,
         "company_name" => $company,
         "phone" => $phone,
+        "avatar_url" => $avatar_url,
         "role" => "client",
         "exp" => time() + (30 * 86400)
     ];
@@ -3284,7 +3291,7 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
     }
 
     if (!empty($customer['is_verified']) && empty($customer['verification_code'])) {
-        $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+        $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
         echo json_encode([
             "success" => true,
             "message" => "Account already verified. Signed in successfully.",
@@ -3295,6 +3302,7 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
                 "email" => $customer['email'],
                 "company_name" => $customer['company_name'] ?? null,
                 "phone" => $customer['phone'] ?? null,
+                "avatar_url" => $customer['avatar_url'] ?? null,
                 "role" => "client"
             ]
         ]);
@@ -3312,7 +3320,7 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
     $u_stmt->execute([':id' => $customer['id']]);
     sync_data_vault($db, $persistent_dir);
 
-    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
 
     echo json_encode([
         "success" => true,
@@ -3324,6 +3332,7 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
             "email" => $customer['email'],
             "company_name" => $customer['company_name'] ?? null,
             "phone" => $customer['phone'] ?? null,
+            "avatar_url" => $customer['avatar_url'] ?? null,
             "role" => "client"
         ]
     ]);
@@ -3422,7 +3431,7 @@ if ($sub_path === 'auth/client/login' && $method === 'POST') {
         sync_data_vault($db, $persistent_dir);
     } catch (Exception $e) {}
 
-    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
 
     echo json_encode([
         "success" => true,
@@ -3434,6 +3443,7 @@ if ($sub_path === 'auth/client/login' && $method === 'POST') {
             "email" => $customer['email'],
             "company_name" => $customer['company_name'] ?? null,
             "phone" => $customer['phone'] ?? null,
+            "avatar_url" => $customer['avatar_url'] ?? null,
             "role" => "client"
         ]
     ]);
@@ -3505,7 +3515,7 @@ if ($sub_path === 'auth/client/reset-password' && $method === 'POST') {
     $u_stmt->execute([':p' => $pw_hash, ':id' => $customer['id']]);
     sync_data_vault($db, $persistent_dir);
 
-    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
+    $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
 
     echo json_encode([
         "success" => true,
@@ -3517,6 +3527,7 @@ if ($sub_path === 'auth/client/reset-password' && $method === 'POST') {
             "email" => $customer['email'],
             "company_name" => $customer['company_name'] ?? null,
             "phone" => $customer['phone'] ?? null,
+            "avatar_url" => $customer['avatar_url'] ?? null,
             "role" => "client"
         ]
     ]);
@@ -3573,6 +3584,7 @@ if ($sub_path === 'auth/client/me' && $method === 'GET') {
         "email" => $customer['email'],
         "company_name" => $customer['company_name'] ?? null,
         "phone" => $customer['phone'] ?? null,
+        "avatar_url" => $customer['avatar_url'] ?? null,
         "is_verified" => (bool)$customer['is_verified'],
         "status" => $customer['status'] ?? 'ACTIVE',
         "role" => "client"
@@ -3585,6 +3597,7 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
     $credential = trim($body['credential'] ?? '');
     $email = strtolower(trim($body['email'] ?? ''));
     $name = trim($body['name'] ?? '');
+    $picture = trim($body['picture'] ?? $body['avatar_url'] ?? '');
 
     if (!empty($credential) && strpos($credential, '.') !== false) {
         $jwt_parts = explode('.', $credential);
@@ -3596,6 +3609,9 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
                 }
                 if (empty($name) && !empty($jwt_payload['name'])) {
                     $name = trim($jwt_payload['name']);
+                }
+                if (empty($picture) && !empty($jwt_payload['picture'])) {
+                    $picture = trim($jwt_payload['picture']);
                 }
             }
         }
@@ -3615,15 +3631,17 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
     $customer = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($customer) {
-        $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, last_login_at = datetime('now') WHERE id = :id");
-        $u_stmt->execute([':id' => $customer['id']]);
+        $customer_avatar = !empty($picture) ? $picture : ($customer['avatar_url'] ?? null);
+        $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, last_login_at = datetime('now'), avatar_url = :av WHERE id = :id");
+        $u_stmt->execute([':av' => $customer_avatar, ':id' => $customer['id']]);
         $customer_id = (int)$customer['id'];
         $customer_name = $customer['name'] ?: $name;
         $company_name = $customer['company_name'] ?? null;
         $phone = $customer['phone'] ?? null;
     } else {
-        $i_stmt = $db->prepare("INSERT INTO customer_accounts (name, email, is_verified, status) VALUES (:n, :e, 1, 'ACTIVE')");
-        $i_stmt->execute([':n' => $name, ':e' => $email]);
+        $customer_avatar = !empty($picture) ? $picture : null;
+        $i_stmt = $db->prepare("INSERT INTO customer_accounts (name, email, is_verified, status, avatar_url) VALUES (:n, :e, 1, 'ACTIVE', :av)");
+        $i_stmt->execute([':n' => $name, ':e' => $email, ':av' => $customer_avatar]);
         $customer_id = (int)$db->lastInsertId();
         $customer_name = $name;
         $company_name = null;
@@ -3632,7 +3650,7 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
 
     sync_data_vault($db, $persistent_dir);
 
-    $token = create_client_auth_token($customer_id, $email, $customer_name, $company_name, $phone);
+    $token = create_client_auth_token($customer_id, $email, $customer_name, $company_name, $phone, $customer_avatar);
     echo json_encode([
         "success" => true,
         "token" => $token,
@@ -3642,9 +3660,237 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
             "email" => $email,
             "company_name" => $company_name,
             "phone" => $phone,
+            "avatar_url" => $customer_avatar,
             "role" => "client"
         ],
         "message" => "Welcome, $customer_name! Signed in successfully with Google."
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/update-profile ---
+if ($sub_path === 'auth/client/update-profile' && ($method === 'POST' || $method === 'PUT')) {
+    $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (empty($auth_header) && function_exists('apache_request_headers')) {
+        $h = apache_request_headers();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    if (empty($auth_header) && function_exists('getallheaders')) {
+        $h = getallheaders();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    $token = '';
+    if (preg_match('/Bearer\s+(\S+)/i', $auth_header, $m)) {
+        $token = $m[1];
+    } else {
+        $token = trim($auth_header);
+    }
+    if (empty($token) && !empty($_GET['token'])) {
+        $token = trim($_GET['token']);
+    }
+
+    $payload = decode_client_auth_token($token);
+    if (!$payload) {
+        http_response_code(401);
+        echo json_encode(["detail" => "Session expired or authentication invalid. Please sign in again."]);
+        exit;
+    }
+
+    $customer_id = (int)$payload['id'];
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $customer_id]);
+    $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Client account not found."]);
+        exit;
+    }
+
+    $new_name = trim($body['name'] ?? $customer['name']);
+    $new_email = strtolower(trim($body['email'] ?? $customer['email']));
+    $company_name = isset($body['company_name']) ? trim($body['company_name']) : ($customer['company_name'] ?? null);
+    $phone = isset($body['phone']) ? trim($body['phone']) : ($customer['phone'] ?? null);
+    $avatar_url = isset($body['avatar_url']) ? trim($body['avatar_url']) : ($customer['avatar_url'] ?? null);
+
+    if (empty($new_name)) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Full name cannot be empty."]);
+        exit;
+    }
+
+    if (empty($new_email) || strpos($new_email, '@') === false) {
+        http_response_code(400);
+        echo json_encode(["detail" => "A valid email address is required."]);
+        exit;
+    }
+
+    // Check if new email is used by another account
+    if ($new_email !== strtolower($customer['email'])) {
+        $check_stmt = $db->prepare("SELECT id FROM customer_accounts WHERE LOWER(email) = :e AND id != :id LIMIT 1");
+        $check_stmt->execute([':e' => $new_email, ':id' => $customer_id]);
+        if ($check_stmt->fetch()) {
+            http_response_code(400);
+            echo json_encode(["detail" => "This email address is already registered to another account."]);
+            exit;
+        }
+    }
+
+    // Password change logic
+    $current_pass = $body['current_password'] ?? '';
+    $new_pass = $body['new_password'] ?? '';
+    $pass_hash = $customer['password_hash'];
+
+    if (!empty($new_pass)) {
+        if (strlen($new_pass) < 6) {
+            http_response_code(400);
+            echo json_encode(["detail" => "New password must be at least 6 characters long."]);
+            exit;
+        }
+        if (!empty($pass_hash)) {
+            if (empty($current_pass) || !password_verify($current_pass, $pass_hash)) {
+                http_response_code(400);
+                echo json_encode(["detail" => "Current password is incorrect. Please re-enter your current password."]);
+                exit;
+            }
+        }
+        $pass_hash = password_hash($new_pass, PASSWORD_DEFAULT);
+    }
+
+    $u_stmt = $db->prepare("
+        UPDATE customer_accounts 
+        SET name = :n, email = :e, company_name = :c, phone = :p, avatar_url = :a, password_hash = :ph 
+        WHERE id = :id
+    ");
+    $u_stmt->execute([
+        ':n' => $new_name,
+        ':e' => $new_email,
+        ':c' => !empty($company_name) ? $company_name : null,
+        ':p' => !empty($phone) ? $phone : null,
+        ':a' => !empty($avatar_url) ? $avatar_url : null,
+        ':ph' => $pass_hash,
+        ':id' => $customer_id
+    ]);
+
+    sync_data_vault($db, $persistent_dir);
+
+    $refreshed_token = create_client_auth_token($customer_id, $new_email, $new_name, $company_name, $phone, $avatar_url);
+
+    echo json_encode([
+        "success" => true,
+        "message" => "Your profile and settings have been updated successfully.",
+        "token" => $refreshed_token,
+        "user" => [
+            "id" => $customer_id,
+            "name" => $new_name,
+            "email" => $new_email,
+            "company_name" => $company_name,
+            "phone" => $phone,
+            "avatar_url" => $avatar_url,
+            "role" => "client"
+        ]
+    ]);
+    exit;
+}
+
+// --- Route: /api/auth/client/upload-avatar ---
+if ($sub_path === 'auth/client/upload-avatar' && $method === 'POST') {
+    $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (empty($auth_header) && function_exists('apache_request_headers')) {
+        $h = apache_request_headers();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    if (empty($auth_header) && function_exists('getallheaders')) {
+        $h = getallheaders();
+        $auth_header = $h['Authorization'] ?? $h['authorization'] ?? '';
+    }
+    $token = '';
+    if (preg_match('/Bearer\s+(\S+)/i', $auth_header, $m)) {
+        $token = $m[1];
+    } else {
+        $token = trim($auth_header);
+    }
+    if (empty($token) && !empty($_GET['token'])) {
+        $token = trim($_GET['token']);
+    }
+
+    $payload = decode_client_auth_token($token);
+    if (!$payload) {
+        http_response_code(401);
+        echo json_encode(["detail" => "Authentication required."]);
+        exit;
+    }
+
+    $customer_id = (int)$payload['id'];
+    $file = $_FILES['avatar'] ?? $_FILES['file'] ?? null;
+    if (!$file || empty($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK) {
+        http_response_code(400);
+        echo json_encode(["detail" => "No valid avatar image file was uploaded."]);
+        exit;
+    }
+
+    $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/jpg'];
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime = finfo_file($finfo, $file['tmp_name']);
+    finfo_close($finfo);
+
+    if (!in_array($mime, $allowed, true)) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Invalid image format. Allowed formats: PNG, JPG, JPEG, WEBP, GIF."]);
+        exit;
+    }
+
+    if ($file['size'] > 5 * 1024 * 1024) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Avatar image size must be under 5MB."]);
+        exit;
+    }
+
+    $ext = pathinfo($file['name'], PATHINFO_EXTENSION) ?: 'jpg';
+    $filename = 'avatar_' . $customer_id . '_' . time() . '.' . strtolower($ext);
+
+    $pub_dir = __DIR__ . '/../uploads/avatars';
+    $persist_dir = $persistent_dir . '/uploads/avatars';
+    @mkdir($pub_dir, 0755, true);
+    @mkdir($persist_dir, 0755, true);
+
+    $pub_path = $pub_dir . '/' . $filename;
+    $persist_path = $persist_dir . '/' . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $pub_path)) {
+        http_response_code(500);
+        echo json_encode(["detail" => "Failed to save avatar image."]);
+        exit;
+    }
+    @copy($pub_path, $persist_path);
+
+    $avatar_url = '/uploads/avatars/' . $filename;
+
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET avatar_url = :av WHERE id = :id");
+    $u_stmt->execute([':av' => $avatar_url, ':id' => $customer_id]);
+    sync_data_vault($db, $persistent_dir);
+
+    // Fetch refreshed customer
+    $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $customer_id]);
+    $c = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    $refreshed_token = create_client_auth_token($customer_id, $c['email'], $c['name'], $c['company_name'] ?? null, $c['phone'] ?? null, $avatar_url);
+
+    echo json_encode([
+        "success" => true,
+        "avatar_url" => $avatar_url,
+        "token" => $refreshed_token,
+        "message" => "Profile picture uploaded successfully.",
+        "user" => [
+            "id" => $customer_id,
+            "name" => $c['name'],
+            "email" => $c['email'],
+            "company_name" => $c['company_name'] ?? null,
+            "phone" => $c['phone'] ?? null,
+            "avatar_url" => $avatar_url,
+            "role" => "client"
+        ]
     ]);
     exit;
 }

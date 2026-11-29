@@ -486,6 +486,15 @@ class ClientLoginRequest(BaseModel):
     email: str
     password: str
 
+class ClientUpdateProfileRequest(BaseModel):
+    name: str
+    email: str
+    company_name: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+    current_password: Optional[str] = None
+    new_password: Optional[str] = None
+
 class AdminRegisterRequest(BaseModel):
     name: str
     email: str

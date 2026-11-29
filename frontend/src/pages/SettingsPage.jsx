@@ -5,6 +5,7 @@ import { fetchSettings, updateSettings, testGroqKey, fetchGroqModels, testWhatsA
 export default function SettingsPage() {
   const [current, setCurrent] = useState(null);
   const [googleKey, setGoogleKey] = useState('');
+  const [googleClientIdInput, setGoogleClientIdInput] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
   const [strictness, setStrictness] = useState('strict');
   const [delay, setDelay] = useState(1.0);
@@ -85,6 +86,7 @@ export default function SettingsPage() {
       setOwnerTitles(data.owner_titles || 'Senior Full-Stack AI Engineer & Autonomous Agent Architect');
       setOwnerAvailability(data.owner_availability || 'Monday - Friday, 10:00 AM - 6:00 PM EST');
       setGoogleMeetLink(data.google_meet_default_link || 'https://meet.google.com/wdw-gpfr-bez');
+      if (data.google_client_id) setGoogleClientIdInput(data.google_client_id);
       if (data.smtp_host) setSmtpHost(data.smtp_host);
       if (data.smtp_port) setSmtpPort(data.smtp_port);
       if (data.smtp_user) setSmtpUser(data.smtp_user);
@@ -218,6 +220,7 @@ export default function SettingsPage() {
       if (ownerTitles.trim()) payload.owner_titles = ownerTitles.trim();
       if (ownerAvailability.trim()) payload.owner_availability = ownerAvailability.trim();
       if (googleMeetLink.trim()) payload.google_meet_default_link = googleMeetLink.trim();
+      if (googleClientIdInput !== undefined) payload.google_client_id = googleClientIdInput.trim();
 
       await updateSettings(payload);
       setSavedSuccess(true);
@@ -308,6 +311,32 @@ export default function SettingsPage() {
                 placeholder="AIzaSy..."
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
               />
+            </div>
+
+            {/* Google OAuth Client ID */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-300">
+                  Google OAuth Client ID (Client Portal "Continue with Google")
+                </label>
+                {current?.google_client_id ? (
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded font-mono truncate max-w-[220px]">
+                    Configured ({current.google_client_id.substring(0, 16)}...)
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-500">Optional (Google Cloud Console OAuth 2.0 Web ID)</span>
+                )}
+              </div>
+              <input
+                type="text"
+                value={googleClientIdInput}
+                onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                placeholder="xxxx.apps.googleusercontent.com"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
+              />
+              <p className="text-[10px] text-slate-500 mt-1">
+                Powers real-time Google authentication in the Client Portal to automatically synchronize client Gmail, Full Name, and Google profile picture.
+              </p>
             </div>
           </div>
         </div>
