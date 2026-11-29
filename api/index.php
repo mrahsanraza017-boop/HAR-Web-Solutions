@@ -38,42 +38,297 @@ function slugify(string $text): string {
     return strtolower($text) ?: 'asset';
 }
 
-// 2. Locate SQLite Database (leads.db)
-$possible_db_paths = [
-    __DIR__ . '/../leads.db',
-    __DIR__ . '/leads.db',
-    __DIR__ . '/../../leads.db',
-    __DIR__ . '/../backend/leads.db',
-    dirname($_SERVER['DOCUMENT_ROOT'] ?? '') . '/leads.db',
-    ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/leads.db',
-    '/var/www/harwebsolutions/leads.db'
-];
+// 2. High-Durability Persistent Storage & SQLite Resolver
+// Keeps leads.db, JSON backup vaults, and uploads OUTSIDE public_html so Git deployments never wipe data
+function resolve_persistent_data_directory(): string {
+    $candidates = [];
 
-$db_file = null;
-foreach ($possible_db_paths as $path) {
-    if (file_exists($path) && is_readable($path) && is_writable($path)) {
-        $db_file = realpath($path);
-        break;
+    // Option 1: One level above DOCUMENT_ROOT (outside public_html) - Standard Hostinger Architecture
+    if (!empty($_SERVER['DOCUMENT_ROOT'])) {
+        $doc_root = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT']), '/');
+        $doc_parent = dirname($doc_root);
+        if (!empty($doc_parent) && $doc_parent !== '/' && $doc_parent !== '.') {
+            $candidates[] = $doc_parent . '/persistent_data';
+        }
     }
+
+    // Option 2: Two levels above api directory (api -> public_html -> domain_root / persistent_data)
+    $api_dir = str_replace('\\', '/', realpath(__DIR__) ?: __DIR__);
+    $domain_root = dirname(dirname($api_dir));
+    if (!empty($domain_root) && $domain_root !== '/' && $domain_root !== '.') {
+        $candidates[] = $domain_root . '/persistent_data';
+    }
+
+    // Option 3: User home folder on Linux / cPanel / Hostinger
+    $currentUser = get_current_user();
+    if (!empty($currentUser) && $currentUser !== 'root' && $currentUser !== 'www-data') {
+        $candidates[] = '/home/' . $currentUser . '/persistent_data';
+    }
+
+    // Option 4: In-repo persistent directory (fallback if open_basedir strictly forbids writing outside)
+    $repo_parent = realpath(__DIR__ . '/..');
+    if ($repo_parent) {
+        $candidates[] = str_replace('\\', '/', $repo_parent) . '/persistent_data';
+    }
+
+    // Option 5: System temp directory (safe fallback on restricted OS)
+    $candidates[] = rtrim(sys_get_temp_dir(), '/\\') . '/har_persistent_data';
+
+    foreach ($candidates as $dir) {
+        try {
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            if (is_dir($dir) && is_writable($dir)) {
+                // Protect directory with .htaccess just in case
+                $ht_file = $dir . '/.htaccess';
+                if (!file_exists($ht_file)) {
+                    @file_put_contents($ht_file, "Require all denied\nDeny from all\n");
+                }
+                @mkdir($dir . '/vault', 0755, true);
+                @mkdir($dir . '/backups', 0755, true);
+                @mkdir($dir . '/uploads', 0755, true);
+                @mkdir($dir . '/uploads/client_projects', 0755, true);
+                @mkdir($dir . '/uploads/client_projects/logos', 0755, true);
+                @mkdir($dir . '/uploads/client_projects/attachments', 0755, true);
+                return realpath($dir) ?: $dir;
+            }
+        } catch (Exception $e) {
+            continue;
+        }
+    }
+
+    return realpath(__DIR__) ?: __DIR__;
 }
-if (!$db_file) {
-    foreach ($possible_db_paths as $path) {
-        if (file_exists($path) && is_readable($path)) {
-            $db_file = realpath($path);
-            break;
+
+$persistent_dir = resolve_persistent_data_directory();
+$db_file = $persistent_dir . '/leads.db';
+
+// Automatic Migration from Legacy Locations:
+// If persistent leads.db does not exist or is 0 bytes, copy existing DB from older locations
+if (!file_exists($db_file) || filesize($db_file) === 0) {
+    $legacy_paths = [
+        __DIR__ . '/../leads.db',
+        __DIR__ . '/leads.db',
+        ($_SERVER['DOCUMENT_ROOT'] ?? '') . '/leads.db',
+        __DIR__ . '/../../leads.db',
+        __DIR__ . '/../backend/leads.db',
+        'D:/Lead Generator/leads.db'
+    ];
+    foreach ($legacy_paths as $leg) {
+        if (!empty($leg) && file_exists($leg) && filesize($leg) > 0) {
+            @copy($leg, $db_file);
+            if (file_exists($db_file) && filesize($db_file) > 0) {
+                break;
+            }
         }
     }
 }
 
-if (!$db_file) {
-    $parent_dir = realpath(__DIR__ . '/..');
-    if ($parent_dir && is_writable($parent_dir)) {
-        $db_file = $parent_dir . '/leads.db';
-    } elseif (is_writable(__DIR__)) {
-        $db_file = __DIR__ . '/leads.db';
-    } else {
-        $db_file = sys_get_temp_dir() . '/har_leads.db';
+/**
+ * Synchronize database records to persistent JSON vaults and backup snapshot
+ */
+function sync_data_vault(PDO $db, string $persistent_dir) {
+    try {
+        $vault_dir = $persistent_dir . '/vault';
+        if (!is_dir($vault_dir)) {
+            @mkdir($vault_dir, 0755, true);
+        }
+
+        // 1. Vault: customer_accounts
+        $stmt = $db->query("SELECT * FROM customer_accounts ORDER BY id ASC");
+        $accounts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($accounts)) {
+            @file_put_contents($vault_dir . '/customer_accounts_vault.json', json_encode($accounts, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+
+        // 2. Vault: client_projects
+        $stmt_p = $db->query("SELECT * FROM client_projects ORDER BY id ASC");
+        $projects = $stmt_p->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($projects)) {
+            @file_put_contents($vault_dir . '/client_projects_vault.json', json_encode($projects, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+
+        // 3. Vault: meeting_bookings
+        $stmt_m = $db->query("SELECT * FROM meeting_bookings ORDER BY id ASC");
+        $meetings = $stmt_m->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($meetings)) {
+            @file_put_contents($vault_dir . '/meeting_bookings_vault.json', json_encode($meetings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+
+        // 4. In-repo fallback vault mirror (so Git deployment seed stays current)
+        $repo_vault = __DIR__ . '/vault';
+        if (is_dir($repo_vault) || @mkdir($repo_vault, 0755, true)) {
+            if (!empty($accounts)) {
+                @file_put_contents($repo_vault . '/seed_accounts.json', json_encode($accounts, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            }
+            if (!empty($meetings)) {
+                @file_put_contents($repo_vault . '/seed_meetings.json', json_encode($meetings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            }
+        }
+
+        // 5. Periodic SQLite backup snapshot
+        $backup_file = $persistent_dir . '/backups/leads_snapshot_latest.db';
+        $source_db = $persistent_dir . '/leads.db';
+        if (file_exists($source_db) && filesize($source_db) > 0) {
+            @copy($source_db, $backup_file);
+        }
+    } catch (Exception $e) {
+        // Vault sync must never throw or break API responses
     }
+}
+
+/**
+ * Self-Healing: Rehydrate SQLite tables from JSON vaults if tables are ever empty or freshly created
+ */
+function auto_rehydrate_vault_if_needed(PDO $db, string $persistent_dir) {
+    try {
+        // 1. Check customer_accounts
+        $ca_count = (int)$db->query("SELECT COUNT(*) FROM customer_accounts")->fetchColumn();
+        if ($ca_count === 0) {
+            $vault_file = $persistent_dir . '/vault/customer_accounts_vault.json';
+            $seed_file = __DIR__ . '/vault/seed_accounts.json';
+            $source_file = file_exists($vault_file) ? $vault_file : (file_exists($seed_file) ? $seed_file : null);
+
+            if ($source_file) {
+                $raw = file_get_contents($source_file);
+                $accounts = json_decode($raw, true);
+                if (is_array($accounts)) {
+                    $insert_stmt = $db->prepare("
+                        INSERT OR IGNORE INTO customer_accounts 
+                        (id, name, email, password_hash, phone, company_name, status, is_verified, verification_code, verification_code_expires_at, reset_code, reset_code_expires_at, last_login_at, notes, created_at)
+                        VALUES (:id, :name, :email, :password_hash, :phone, :company_name, :status, :is_verified, :verification_code, :verification_code_expires_at, :reset_code, :reset_code_expires_at, :last_login_at, :notes, :created_at)
+                    ");
+                    foreach ($accounts as $acc) {
+                        if (empty($acc['email'])) continue;
+                        $insert_stmt->execute([
+                            ':id' => $acc['id'] ?? null,
+                            ':name' => $acc['name'] ?? 'Client',
+                            ':email' => strtolower(trim($acc['email'])),
+                            ':password_hash' => $acc['password_hash'] ?? null,
+                            ':phone' => $acc['phone'] ?? null,
+                            ':company_name' => $acc['company_name'] ?? null,
+                            ':status' => $acc['status'] ?? 'ACTIVE',
+                            ':is_verified' => !empty($acc['is_verified']) ? 1 : 0,
+                            ':verification_code' => $acc['verification_code'] ?? null,
+                            ':verification_code_expires_at' => $acc['verification_code_expires_at'] ?? null,
+                            ':reset_code' => $acc['reset_code'] ?? null,
+                            ':reset_code_expires_at' => $acc['reset_code_expires_at'] ?? null,
+                            ':last_login_at' => $acc['last_login_at'] ?? null,
+                            ':notes' => $acc['notes'] ?? null,
+                            ':created_at' => $acc['created_at'] ?? date('Y-m-d H:i:s')
+                        ]);
+                    }
+                }
+            }
+        }
+
+        // 2. Check client_projects
+        $cp_count = (int)$db->query("SELECT COUNT(*) FROM client_projects")->fetchColumn();
+        if ($cp_count === 0) {
+            $vault_proj = $persistent_dir . '/vault/client_projects_vault.json';
+            if (file_exists($vault_proj)) {
+                $raw_p = file_get_contents($vault_proj);
+                $projects = json_decode($raw_p, true);
+                if (is_array($projects)) {
+                    $insert_p = $db->prepare("
+                        INSERT OR IGNORE INTO client_projects 
+                        (id, customer_name, customer_email, customer_phone, company_name, project_title, services_selected, requirements, logo_url, attachment_files, external_links, timeline, budget, status, lead_architect, created_at, updated_at)
+                        VALUES (:id, :customer_name, :customer_email, :customer_phone, :company_name, :project_title, :services_selected, :requirements, :logo_url, :attachment_files, :external_links, :timeline, :budget, :status, :lead_architect, :created_at, :updated_at)
+                    ");
+                    foreach ($projects as $pr) {
+                        if (empty($pr['customer_email']) || empty($pr['requirements'])) continue;
+                        $insert_p->execute([
+                            ':id' => $pr['id'] ?? null,
+                            ':customer_name' => $pr['customer_name'] ?? 'Client',
+                            ':customer_email' => strtolower(trim($pr['customer_email'])),
+                            ':customer_phone' => $pr['customer_phone'] ?? null,
+                            ':company_name' => $pr['company_name'] ?? null,
+                            ':project_title' => $pr['project_title'] ?? 'Client Project',
+                            ':services_selected' => is_array($pr['services_selected'] ?? null) ? json_encode($pr['services_selected']) : ($pr['services_selected'] ?? '[]'),
+                            ':requirements' => $pr['requirements'],
+                            ':logo_url' => $pr['logo_url'] ?? null,
+                            ':attachment_files' => is_array($pr['attachment_files'] ?? null) ? json_encode($pr['attachment_files']) : ($pr['attachment_files'] ?? '[]'),
+                            ':external_links' => is_array($pr['external_links'] ?? null) ? json_encode($pr['external_links']) : ($pr['external_links'] ?? '[]'),
+                            ':timeline' => $pr['timeline'] ?? 'Standard',
+                            ':budget' => $pr['budget'] ?? 'To Be Quoted',
+                            ':status' => $pr['status'] ?? 'UNDER_REVIEW',
+                            ':lead_architect' => $pr['lead_architect'] ?? 'Hafiz Ahmad Raza',
+                            ':created_at' => $pr['created_at'] ?? date('Y-m-d H:i:s'),
+                            ':updated_at' => $pr['updated_at'] ?? date('Y-m-d H:i:s')
+                        ]);
+                    }
+                }
+            }
+        }
+
+        // 3. Check meeting_bookings
+        $mb_count = (int)$db->query("SELECT COUNT(*) FROM meeting_bookings")->fetchColumn();
+        if ($mb_count === 0) {
+            $vault_mb = $persistent_dir . '/vault/meeting_bookings_vault.json';
+            $seed_m = __DIR__ . '/vault/seed_meetings.json';
+            $source_m = file_exists($vault_mb) ? $vault_mb : (file_exists($seed_m) ? $seed_m : null);
+            if ($source_m) {
+                $raw_m = file_get_contents($source_m);
+                $meetings = json_decode($raw_m, true);
+                if (is_array($meetings)) {
+                    $insert_m = $db->prepare("
+                        INSERT OR IGNORE INTO meeting_bookings 
+                        (id, customer_name, customer_email, customer_phone, service_interest, meeting_date, meeting_time, google_meet_url, status, notes, created_at)
+                        VALUES (:id, :customer_name, :customer_email, :customer_phone, :service_interest, :meeting_date, :meeting_time, :google_meet_url, :status, :notes, :created_at)
+                    ");
+                    foreach ($meetings as $mb) {
+                        if (empty($mb['customer_email']) || empty($mb['meeting_date'])) continue;
+                        $insert_m->execute([
+                            ':id' => $mb['id'] ?? null,
+                            ':customer_name' => $mb['customer_name'] ?? 'Client',
+                            ':customer_email' => strtolower(trim($mb['customer_email'])),
+                            ':customer_phone' => $mb['customer_phone'] ?? null,
+                            ':service_interest' => $mb['service_interest'] ?? 'Consultation',
+                            ':meeting_date' => $mb['meeting_date'],
+                            ':meeting_time' => $mb['meeting_time'],
+                            ':google_meet_url' => $mb['google_meet_url'] ?? 'https://meet.google.com/har-webs-meet',
+                            ':status' => $mb['status'] ?? 'CONFIRMED',
+                            ':notes' => $mb['notes'] ?? null,
+                            ':created_at' => $mb['created_at'] ?? date('Y-m-d H:i:s')
+                        ]);
+                    }
+                }
+            }
+        }
+    } catch (Exception $e) {
+        // Self-healing must never throw or break API
+    }
+}
+
+/**
+ * Ensure persistent uploaded assets exist in public uploads directory
+ */
+function sync_persistent_uploads_to_public(string $persistent_dir) {
+    try {
+        $persist_root = $persistent_dir . '/uploads';
+        $pub_root = __DIR__ . '/../uploads';
+        if (!is_dir($persist_root)) return;
+        
+        $subdirs = ['client_projects/logos', 'client_projects/attachments'];
+        foreach ($subdirs as $sd) {
+            $src = $persist_root . '/' . $sd;
+            $dst = $pub_root . '/' . $sd;
+            if (is_dir($src)) {
+                if (!is_dir($dst)) @mkdir($dst, 0755, true);
+                $files = @scandir($src);
+                if (is_array($files)) {
+                    foreach ($files as $f) {
+                        if ($f === '.' || $f === '..') continue;
+                        $dst_f = $dst . '/' . $f;
+                        if (!file_exists($dst_f)) {
+                            @copy($src . '/' . $f, $dst_f);
+                        }
+                    }
+                }
+            }
+        }
+    } catch (Exception $e) {}
 }
 
 // 3. Establish PDO SQLite Connection
@@ -211,6 +466,46 @@ try {
         notes TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
+
+    $db->exec("CREATE TABLE IF NOT EXISTS client_projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_name VARCHAR(150) NOT NULL,
+        customer_email VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(50),
+        company_name VARCHAR(200),
+        project_title VARCHAR(255) NOT NULL,
+        services_selected TEXT DEFAULT '[]',
+        requirements TEXT NOT NULL,
+        logo_url VARCHAR(500),
+        attachment_files TEXT DEFAULT '[]',
+        external_links TEXT DEFAULT '[]',
+        timeline VARCHAR(100) DEFAULT 'Standard',
+        budget VARCHAR(100) DEFAULT 'To Be Quoted',
+        status VARCHAR(50) DEFAULT 'UNDER_REVIEW',
+        lead_architect VARCHAR(150) DEFAULT 'Hafiz Ahmad Raza',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
+    $cp_upgrade_cols = [
+        'customer_phone' => 'VARCHAR(50)',
+        'company_name' => 'VARCHAR(200)',
+        'services_selected' => "TEXT DEFAULT '[]'",
+        'requirements' => 'TEXT',
+        'logo_url' => 'VARCHAR(500)',
+        'attachment_files' => "TEXT DEFAULT '[]'",
+        'external_links' => "TEXT DEFAULT '[]'",
+        'timeline' => "VARCHAR(100) DEFAULT 'Standard'",
+        'budget' => "VARCHAR(100) DEFAULT 'To Be Quoted'",
+        'status' => "VARCHAR(50) DEFAULT 'UNDER_REVIEW'",
+        'lead_architect' => "VARCHAR(150) DEFAULT 'Hafiz Ahmad Raza'",
+        'updated_at' => "DATETIME DEFAULT CURRENT_TIMESTAMP"
+    ];
+    foreach ($cp_upgrade_cols as $cp_col => $cp_def) {
+        try {
+            $db->exec("ALTER TABLE client_projects ADD COLUMN $cp_col $cp_def");
+        } catch (Exception $e) {}
+    }
 
     $db->exec("CREATE TABLE IF NOT EXISTS chat_sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -701,6 +996,13 @@ try {
             VALUES ('$init_conv_id', 'assistant', 'Assalamu Alaikum Hafiz Ahmad Raza! Your private Personal AI Assistant & Executive Creative Studio is fully online and sovereignly connected. How may I direct your business and creative workflows today?', 'Groq Cloud Brain', 'openai/gpt-oss-20b')");
     }
 
+    // High-Durability Self-Healing: Rehydrate SQLite tables from persistent vault if empty
+    auto_rehydrate_vault_if_needed($db, $persistent_dir);
+    // Keep JSON vault and backup snapshot synchronized
+    sync_data_vault($db, $persistent_dir);
+    // Sync persistent uploaded files to public uploads
+    sync_persistent_uploads_to_public($persistent_dir);
+
 } catch (Exception $e) {
     echo json_encode([
         "error" => true,
@@ -832,6 +1134,9 @@ if (!empty($raw_input)) {
     if (is_array($decoded)) {
         $body = $decoded;
     }
+}
+if (empty($body) && !empty($_POST)) {
+    $body = $_POST;
 }
 
 // 5. Route Handling
@@ -2613,7 +2918,9 @@ if ($sub_path === 'portfolio/customers') {
                 ':p' => $body['phone'] ?? '',
                 ':c' => $body['company_name'] ?? ''
             ]);
-            echo json_encode(["success" => true, "id" => $db->lastInsertId(), "message" => "Customer account saved"]);
+            $saved_cust_id = $db->lastInsertId();
+            sync_data_vault($db, $persistent_dir);
+            echo json_encode(["success" => true, "id" => $saved_cust_id, "message" => "Customer account saved"]);
         } catch (Exception $e) {
             echo json_encode(["success" => false, "message" => $e->getMessage()]);
         }
@@ -2625,7 +2932,13 @@ if ($sub_path === 'portfolio/customers') {
 if ($sub_path === 'portfolio/meetings') {
     if ($method === 'GET') {
         try {
-            $stmt = $db->query("SELECT * FROM meeting_bookings ORDER BY id DESC LIMIT 100");
+            $c_email = strtolower(trim($_GET['customer_email'] ?? ''));
+            if (!empty($c_email)) {
+                $stmt = $db->prepare("SELECT * FROM meeting_bookings WHERE LOWER(customer_email) = :e ORDER BY id DESC");
+                $stmt->execute([':e' => $c_email]);
+            } else {
+                $stmt = $db->query("SELECT * FROM meeting_bookings ORDER BY id DESC LIMIT 100");
+            }
             echo json_encode($stmt->fetchAll() ?: []);
         } catch (Exception $e) {
             echo json_encode([]);
@@ -2646,9 +2959,11 @@ if ($sub_path === 'portfolio/meetings') {
                 ':url' => $meet_link,
                 ':not' => $body['notes'] ?? ''
             ]);
+            $new_meet_id = $db->lastInsertId();
+            sync_data_vault($db, $persistent_dir);
             echo json_encode([
                 "success" => true,
-                "id" => $db->lastInsertId(),
+                "id" => $new_meet_id,
                 "google_meet_url" => $meet_link,
                 "status" => "CONFIRMED",
                 "message" => "Meeting confirmed! Google Meet link has been generated."
@@ -2933,6 +3248,8 @@ if ($sub_path === 'auth/client/register' && $method === 'POST') {
         ]);
     }
 
+    sync_data_vault($db, $persistent_dir);
+
     $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
     $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
     $sent = @mail($email, "[HAR Web Solutions] Client Portal Verification Code: $code", "<h2>Welcome to HAR Web Solutions</h2><p>Hi $name,</p><p>Your 6-digit verification code is: <b style='font-size:22px;color:#f97316;'>$code</b></p><p>This code expires in 15 minutes.</p>", $headers);
@@ -2993,6 +3310,7 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
     // Mark verified
     $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, verification_code_expires_at = NULL, last_login_at = datetime('now') WHERE id = :id");
     $u_stmt->execute([':id' => $customer['id']]);
+    sync_data_vault($db, $persistent_dir);
 
     $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
 
@@ -3029,6 +3347,7 @@ if ($sub_path === 'auth/client/resend-code' && $method === 'POST') {
     $expires_at = date('Y-m-d H:i:s', time() + 900);
     $u_stmt = $db->prepare("UPDATE customer_accounts SET verification_code = :vc, verification_code_expires_at = :vce WHERE id = :id");
     $u_stmt->execute([':vc' => $code, ':vce' => $expires_at, ':id' => $customer['id']]);
+    sync_data_vault($db, $persistent_dir);
 
     $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
     $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
@@ -3100,6 +3419,7 @@ if ($sub_path === 'auth/client/login' && $method === 'POST') {
 
     try {
         $db->exec("UPDATE customer_accounts SET last_login_at = datetime('now') WHERE id = " . (int)$customer['id']);
+        sync_data_vault($db, $persistent_dir);
     } catch (Exception $e) {}
 
     $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
@@ -3139,6 +3459,7 @@ if ($sub_path === 'auth/client/forgot-password' && $method === 'POST') {
     $expires_at = date('Y-m-d H:i:s', time() + 900);
     $u_stmt = $db->prepare("UPDATE customer_accounts SET reset_code = :rc, reset_code_expires_at = :rce WHERE id = :id");
     $u_stmt->execute([':rc' => $code, ':rce' => $expires_at, ':id' => $customer['id']]);
+    sync_data_vault($db, $persistent_dir);
 
     $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
     $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
@@ -3182,6 +3503,7 @@ if ($sub_path === 'auth/client/reset-password' && $method === 'POST') {
     $pw_hash = password_hash($new_password, PASSWORD_DEFAULT);
     $u_stmt = $db->prepare("UPDATE customer_accounts SET password_hash = :p, reset_code = NULL, reset_code_expires_at = NULL, is_verified = 1, last_login_at = datetime('now') WHERE id = :id");
     $u_stmt->execute([':p' => $pw_hash, ':id' => $customer['id']]);
+    sync_data_vault($db, $persistent_dir);
 
     $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null);
 
@@ -3232,6 +3554,12 @@ if ($sub_path === 'auth/client/me' && $method === 'GET') {
     $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE id = :id LIMIT 1");
     $stmt->execute([':id' => $payload['id']]);
     $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$customer && !empty($payload['email'])) {
+        $stmt = $db->prepare("SELECT * FROM customer_accounts WHERE LOWER(email) = :e LIMIT 1");
+        $stmt->execute([':e' => strtolower($payload['email'])]);
+        $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+    }
 
     if (!$customer) {
         http_response_code(404);
@@ -3302,6 +3630,8 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
         $phone = null;
     }
 
+    sync_data_vault($db, $persistent_dir);
+
     $token = create_client_auth_token($customer_id, $email, $customer_name, $company_name, $phone);
     echo json_encode([
         "success" => true,
@@ -3328,10 +3658,300 @@ if (($sub_path === 'auth/config' || $sub_path === 'auth/google-config') && $meth
     exit;
 }
 
-// --- Route: /api/portfolio/client/projects ---
+// --- Route: /api/portfolio/client/projects (GET) ---
 if ($sub_path === 'portfolio/client/projects' && $method === 'GET') {
-    echo json_encode([]);
+    $email = trim($_GET['customer_email'] ?? '');
+    if (empty($email)) {
+        $auth_hdr = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+        if (preg_match('/Bearer\s+(har_client_\S+)/', $auth_hdr, $matches)) {
+            $token_payload = decode_client_auth_token($matches[1]);
+            if ($token_payload && !empty($token_payload['email'])) {
+                $email = $token_payload['email'];
+            }
+        }
+    }
+
+    if (empty($email)) {
+        echo json_encode([]);
+        exit;
+    }
+
+    try {
+        $stmt = $db->prepare("SELECT * FROM client_projects WHERE LOWER(customer_email) = :e ORDER BY id DESC");
+        $stmt->execute([':e' => strtolower($email)]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $results = [];
+        foreach ($rows as $r) {
+            $services = [];
+            if (!empty($r['services_selected'])) {
+                $decoded = json_decode($r['services_selected'], true);
+                $services = is_array($decoded) ? $decoded : array_map('trim', explode(',', $r['services_selected']));
+            }
+
+            $attachments = [];
+            if (!empty($r['attachment_files'])) {
+                $decoded = json_decode($r['attachment_files'], true);
+                $attachments = is_array($decoded) ? $decoded : [];
+            }
+
+            $links = [];
+            if (!empty($r['external_links'])) {
+                $decoded = json_decode($r['external_links'], true);
+                $links = is_array($decoded) ? $decoded : array_map('trim', explode(',', $r['external_links']));
+            }
+
+            $results[] = [
+                'id' => (int)$r['id'],
+                'customer_name' => $r['customer_name'],
+                'customer_email' => $r['customer_email'],
+                'customer_phone' => $r['customer_phone'] ?? null,
+                'company_name' => $r['company_name'] ?? null,
+                'project_title' => $r['project_title'],
+                'services_selected' => $services,
+                'requirements' => $r['requirements'],
+                'logo_url' => $r['logo_url'] ?? null,
+                'attachment_files' => $attachments,
+                'external_links' => $links,
+                'timeline' => $r['timeline'] ?? 'Standard',
+                'budget' => $r['budget'] ?? 'To Be Quoted',
+                'status' => $r['status'] ?? 'UNDER_REVIEW',
+                'lead_architect' => $r['lead_architect'] ?? 'Hafiz Ahmad Raza',
+                'created_at' => $r['created_at'],
+                'updated_at' => $r['updated_at'] ?? $r['created_at']
+            ];
+        }
+
+        echo json_encode($results);
+    } catch (Exception $e) {
+        echo json_encode([]);
+    }
     exit;
+}
+
+// --- Route: /api/portfolio/client/projects (POST multipart) or /api/portfolio/client/projects-json (POST JSON) ---
+if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/client/projects-json') && $method === 'POST') {
+    $cust_name = trim($body['customer_name'] ?? '');
+    $cust_email = strtolower(trim($body['customer_email'] ?? ''));
+    $cust_phone = trim($body['customer_phone'] ?? '');
+    $company = trim($body['company_name'] ?? '');
+    $proj_title = trim($body['project_title'] ?? '');
+    $requirements = trim($body['requirements'] ?? '');
+    $timeline = trim($body['timeline'] ?? 'Standard (1-2 Weeks)');
+    $external_links = trim($body['external_links'] ?? '');
+    $logo_url = trim($body['logo_url'] ?? '');
+
+    // Fallback email from bearer token if missing
+    if (empty($cust_email)) {
+        $auth_hdr = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+        if (preg_match('/Bearer\s+(har_client_\S+)/', $auth_hdr, $matches)) {
+            $token_payload = decode_client_auth_token($matches[1]);
+            if ($token_payload && !empty($token_payload['email'])) {
+                $cust_email = strtolower(trim($token_payload['email']));
+                if (empty($cust_name) && !empty($token_payload['name'])) {
+                    $cust_name = $token_payload['name'];
+                }
+            }
+        }
+    }
+
+    if (empty($cust_email) || strpos($cust_email, '@') === false) {
+        http_response_code(400);
+        echo json_encode(["detail" => "A valid client email address is required."]);
+        exit;
+    }
+    if (empty($cust_name)) {
+        $cust_name = ucfirst(explode('@', $cust_email)[0]);
+    }
+    if (empty($requirements)) {
+        http_response_code(400);
+        echo json_encode(["detail" => "Project requirements description cannot be blank."]);
+        exit;
+    }
+
+    // Parse services
+    $raw_services = $body['services_selected'] ?? [];
+    $services_list = [];
+    if (is_array($raw_services)) {
+        $services_list = $raw_services;
+    } elseif (is_string($raw_services)) {
+        $decoded = json_decode($raw_services, true);
+        if (is_array($decoded)) {
+            $services_list = $decoded;
+        } else {
+            $services_list = array_filter(array_map('trim', explode(',', $raw_services)));
+        }
+    }
+
+    // Default title if not provided
+    if (empty($proj_title)) {
+        if (!empty($services_list)) {
+            $proj_title = implode(', ', $services_list) . " Project";
+        } else {
+            $proj_title = "New Client Project";
+        }
+    }
+
+    // Handle Upload Directories (both in public uploads and persistent storage)
+    $pub_logos_dir = __DIR__ . '/../uploads/client_projects/logos';
+    $pub_attachments_dir = __DIR__ . '/../uploads/client_projects/attachments';
+    @mkdir($pub_logos_dir, 0755, true);
+    @mkdir($pub_attachments_dir, 0755, true);
+
+    $persist_logos_dir = $persistent_dir . '/uploads/client_projects/logos';
+    $persist_attachments_dir = $persistent_dir . '/uploads/client_projects/attachments';
+    @mkdir($persist_logos_dir, 0755, true);
+    @mkdir($persist_attachments_dir, 0755, true);
+
+    // 1. Handle Logo Upload
+    if (!empty($_FILES['logo_file']['tmp_name']) && is_uploaded_file($_FILES['logo_file']['tmp_name'])) {
+        $orig_name = $_FILES['logo_file']['name'];
+        $ext = strtolower(pathinfo($orig_name, PATHINFO_EXTENSION));
+        $allowed = ['jpg', 'jpeg', 'png', 'svg', 'webp', 'gif'];
+        if (in_array($ext, $allowed)) {
+            $safe_name = "logo_" . time() . "_" . mt_rand(1000, 9999) . "." . $ext;
+            $pub_dest = $pub_logos_dir . '/' . $safe_name;
+            if (@move_uploaded_file($_FILES['logo_file']['tmp_name'], $pub_dest)) {
+                @copy($pub_dest, $persist_logos_dir . '/' . $safe_name);
+                $logo_url = "/uploads/client_projects/logos/" . $safe_name;
+            }
+        }
+    }
+
+    // 2. Handle Attachments (supporting both 'attachments' and 'attachments[]')
+    $attachment_files = [];
+    foreach (['attachments', 'attachments[]'] as $attach_key) {
+        if (!empty($_FILES[$attach_key]['name'])) {
+            $entry = $_FILES[$attach_key];
+            if (is_array($entry['name'])) {
+                $num_files = count($entry['name']);
+                for ($i = 0; $i < $num_files; $i++) {
+                    if (!empty($entry['tmp_name'][$i]) && is_uploaded_file($entry['tmp_name'][$i])) {
+                        $orig = $entry['name'][$i];
+                        $safe = "attach_" . time() . "_" . mt_rand(1000, 9999) . "_" . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $orig);
+                        $pub_dest = $pub_attachments_dir . '/' . $safe;
+                        if (@move_uploaded_file($entry['tmp_name'][$i], $pub_dest)) {
+                            @copy($pub_dest, $persist_attachments_dir . '/' . $safe);
+                            $attachment_files[] = "/uploads/client_projects/attachments/" . $safe;
+                        }
+                    }
+                }
+            } else {
+                if (!empty($entry['tmp_name']) && is_uploaded_file($entry['tmp_name'])) {
+                    $orig = $entry['name'];
+                    $safe = "attach_" . time() . "_" . mt_rand(1000, 9999) . "_" . preg_replace('/[^a-zA-Z0-9_\.-]/', '_', $orig);
+                    $pub_dest = $pub_attachments_dir . '/' . $safe;
+                    if (@move_uploaded_file($entry['tmp_name'], $pub_dest)) {
+                        @copy($pub_dest, $persist_attachments_dir . '/' . $safe);
+                        $attachment_files[] = "/uploads/client_projects/attachments/" . $safe;
+                    }
+                }
+            }
+        }
+    }
+
+    // If attachment_files came in via JSON
+    if (empty($attachment_files) && !empty($body['attachment_files'])) {
+        if (is_array($body['attachment_files'])) {
+            $attachment_files = $body['attachment_files'];
+        } elseif (is_string($body['attachment_files'])) {
+            $decoded = json_decode($body['attachment_files'], true);
+            $attachment_files = is_array($decoded) ? $decoded : [$body['attachment_files']];
+        }
+    }
+
+    try {
+        $stmt = $db->prepare("
+            INSERT INTO client_projects 
+            (customer_name, customer_email, customer_phone, company_name, project_title, services_selected, requirements, logo_url, attachment_files, external_links, timeline, budget, status, lead_architect, created_at, updated_at)
+            VALUES (:cn, :ce, :cp, :co, :pt, :ss, :rq, :lu, :af, :el, :tl, 'To Be Quoted', 'UNDER_REVIEW', 'Hafiz Ahmad Raza', datetime('now'), datetime('now'))
+        ");
+        $stmt->execute([
+            ':cn' => $cust_name,
+            ':ce' => $cust_email,
+            ':cp' => $cust_phone ?: null,
+            ':co' => $company ?: null,
+            ':pt' => $proj_title,
+            ':ss' => json_encode(array_values($services_list)),
+            ':rq' => $requirements,
+            ':lu' => $logo_url ?: null,
+            ':af' => json_encode(array_values($attachment_files)),
+            ':el' => $external_links ? (is_array($external_links) ? json_encode($external_links) : $external_links) : null,
+            ':tl' => $timeline ?: 'Standard (1-2 Weeks)'
+        ]);
+        $new_id = (int)$db->lastInsertId();
+
+        // Sync data vault immediately
+        sync_data_vault($db, $persistent_dir);
+
+        // Send Email Notifications
+        $smtp_from = get_sys_config($db, 'smtp_from', 'support@harwebsolutions.site');
+        $admin_email = 'meharhammad994@gmail.com';
+        $services_badges = implode(', ', $services_list) ?: 'General Development';
+        
+        // 1. Admin Email
+        $admin_sub = "[NEW PROJECT LAUNCHED] $proj_title - $cust_name ($services_badges)";
+        $admin_body = "
+            <h2>🚀 New Client Project Launched</h2>
+            <p><strong>Project Title:</strong> " . htmlspecialchars($proj_title) . "</p>
+            <p><strong>Client Name:</strong> " . htmlspecialchars($cust_name) . "</p>
+            <p><strong>Client Email:</strong> " . htmlspecialchars($cust_email) . "</p>
+            <p><strong>Phone:</strong> " . htmlspecialchars($cust_phone ?: 'Not provided') . "</p>
+            <p><strong>Company:</strong> " . htmlspecialchars($company ?: 'Not provided') . "</p>
+            <p><strong>Services:</strong> " . htmlspecialchars($services_badges) . "</p>
+            <p><strong>Timeline:</strong> " . htmlspecialchars($timeline) . "</p>
+            <p><strong>Requirements:</strong><br><blockquote style='background:#f4f4f5;padding:12px;border-left:4px solid #f97316;'>" . nl2br(htmlspecialchars($requirements)) . "</blockquote></p>
+            " . ($logo_url ? "<p><strong>Logo Uploaded:</strong> <a href='https://harwebsolutions.site$logo_url' target='_blank'>View Logo</a></p>" : "") . "
+            " . (!empty($attachment_files) ? "<p><strong>Attachments:</strong> " . count($attachment_files) . " file(s) uploaded</p>" : "") . "
+        ";
+        $headers = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $cust_email\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+        @mail($admin_email, $admin_sub, $admin_body, $headers);
+
+        // 2. Client Confirmation Email
+        $client_sub = "[HAR Web Solutions] Project Confirmed: $proj_title";
+        $client_body = "
+            <h2>Thank you for launching your project with HAR Web Solutions!</h2>
+            <p>Hi " . htmlspecialchars($cust_name) . ",</p>
+            <p>Your project brief <strong>" . htmlspecialchars($proj_title) . "</strong> has been submitted directly to Lead Architect <strong>Hafiz Ahmad Raza</strong>.</p>
+            <p><strong>Selected Services:</strong> " . htmlspecialchars($services_badges) . "</p>
+            <p><strong>Status:</strong> Under Engineering Review</p>
+            <p>Our team will review your specifications, prepare the technical roadmap, and follow up shortly.</p>
+            <br>
+            <p>Best regards,<br><strong>Hafiz Ahmad Raza & Team</strong><br>HAR Web Solutions</p>
+        ";
+        $headers_client = "From: HAR Web Solutions <$smtp_from>\r\nReply-To: $smtp_from\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+        @mail($cust_email, $client_sub, $client_body, $headers_client);
+
+        http_response_code(201);
+        echo json_encode([
+            "success" => true,
+            "message" => "Project '$proj_title' created successfully. Hafiz Ahmad Raza has received your scope.",
+            "project" => [
+                "id" => $new_id,
+                "customer_name" => $cust_name,
+                "customer_email" => $cust_email,
+                "customer_phone" => $cust_phone ?: null,
+                "company_name" => $company ?: null,
+                "project_title" => $proj_title,
+                "services_selected" => $services_list,
+                "requirements" => $requirements,
+                "logo_url" => $logo_url ?: null,
+                "attachment_files" => $attachment_files,
+                "external_links" => $external_links ? (is_array($external_links) ? $external_links : [$external_links]) : [],
+                "timeline" => $timeline,
+                "budget" => "To Be Quoted",
+                "status" => "UNDER_REVIEW",
+                "lead_architect" => "Hafiz Ahmad Raza",
+                "created_at" => date('Y-m-d H:i:s'),
+                "updated_at" => date('Y-m-d H:i:s')
+            ]
+        ]);
+        exit;
+    } catch (Exception $e) {
+        http_response_code(500);
+        echo json_encode(["detail" => "Failed to save project brief: " . $e->getMessage()]);
+        exit;
+    }
 }
 
 // --- Route: /api/portfolio/client/invoices ---

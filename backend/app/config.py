@@ -2,13 +2,27 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
 import os
 
+def _resolve_default_db_url() -> str:
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        return env_url
+    candidates = [
+        os.path.abspath("../persistent_data/leads.db"),
+        "/var/www/harwebsolutions_data/leads.db",
+        os.path.abspath("leads.db")
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return f"sqlite+aiosqlite:///{c.replace(chr(92), '/')}"
+    return "sqlite+aiosqlite:///./leads.db"
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AI Business Lead Research Agent"
     VERSION: str = "2.0.0"
     API_V1_PREFIX: str = "/api"
     
     # Database
-    DATABASE_URL: str = "sqlite+aiosqlite:///./leads.db"
+    DATABASE_URL: str = _resolve_default_db_url()
     
     # Discovery & Verification API Keys (Optional - fallbacks provided)
     GOOGLE_MAPS_API_KEY: Optional[str] = None

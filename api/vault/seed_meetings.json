@@ -1,0 +1,28 @@
+[
+  {
+    "id": 1,
+    "customer_name": "Hafiz Ahmad Raza",
+    "customer_email": "ahmadrazasilentpoet@gmail.com",
+    "customer_phone": "+923158699548",
+    "service_interest": "Website Development (From $80 - Excl. Hosting)",
+    "meeting_date": "2026-12-23",
+    "meeting_time": "02:00 PM EST",
+    "google_meet_url": "https://meet.google.com/har-webs-meet",
+    "status": "CONFIRMED",
+    "notes": null,
+    "created_at": "2026-11-23 15:22:44.680841"
+  },
+  {
+    "id": 2,
+    "customer_name": "Hafiz Ahmad Raza",
+    "customer_email": "ahmadrazasilentpoet@gmail.com",
+    "customer_phone": "+923158699548",
+    "service_interest": "Website Development (From $80 - Excl. Hosting)",
+    "meeting_date": "2026-02-02",
+    "meeting_time": "02:00 PM EST",
+    "google_meet_url": "https://meet.google.com/wdw-gpfr-bez",
+    "status": "CONFIRMED",
+    "notes": null,
+    "created_at": "2026-11-23 16:15:29.515719"
+  }
+]
