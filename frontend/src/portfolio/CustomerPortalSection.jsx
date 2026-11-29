@@ -46,9 +46,286 @@ import {
   fetchBookedMeetings,
   fetchClientProjects,
   fetchClientInvoices,
-  submitClientProject
+  submitClientProject,
+  fetchPortfolioServices
 } from '../api';
 import GoogleAuthButton from '../components/GoogleAuthButton';
+
+// All official public services & pricing packages matching public Services page
+const DEFAULT_SERVICE_PACKAGES = [
+  // 1. Website Development (from $80 - Excludes hosting)
+  {
+    id: 18,
+    service_id: 'web_development',
+    service_name: 'Website Development',
+    plan_name: 'Starter Launch Website',
+    price: 80,
+    delivery_days: 4,
+    badge: 'Starter Value ($80)',
+    tagline: 'Clean, high-converting digital presence for local businesses and contractors.',
+    features: [
+      'Up to 5 Custom Mobile-Responsive Pages',
+      'Hosting Excluded (Deploy on your preferred host/domain)',
+      'Ultra-Fast Page Speed & Image Compression',
+      'Free SSL Certificate Setup & Security Hardening',
+      'Lead Capture & Quote Request Forms',
+      'Direct WhatsApp Click-to-Chat Funnel',
+      'Google Maps & Local Business SEO Setup',
+      '4 Business Days Fast Turnaround'
+    ]
+  },
+  {
+    id: 19,
+    service_id: 'web_development',
+    service_name: 'Website Development',
+    plan_name: 'Business Pro Platform',
+    price: 149,
+    delivery_days: 5,
+    is_popular: 1,
+    badge: 'Most Popular',
+    tagline: 'High-converting corporate platform with SEO foundations and dynamic lead funnels.',
+    features: [
+      'Up to 10 Modern 3D-Styled Responsive Pages',
+      'Hosting Excluded (Deploy on your preferred host/server)',
+      'Integrated AI Chatbot & Lead Inquiry Routing',
+      'Complete On-Page SEO & Structured Schema',
+      'Interactive Portfolio & Customer Reviews Gallery',
+      'Custom Domain & Business Email Linking',
+      'Sub-1s Fast Worldwide Page Speed',
+      '5 Business Days Delivery & 30 Days Free Support'
+    ]
+  },
+  {
+    id: 20,
+    service_id: 'web_development',
+    service_name: 'Website Development',
+    plan_name: 'E-Commerce Storefront Engine',
+    price: 239,
+    delivery_days: 7,
+    badge: 'Complete Storefront',
+    tagline: 'Full-fledged digital storefront and automated appointment booking engine.',
+    features: [
+      'Complete Product Catalog & Inventory Management',
+      'Hosting Excluded (Deploy on your preferred host/server)',
+      'Stripe / PayPal / Credit Card Checkout Funnels',
+      'Automated Booking & Google Calendar Sync',
+      'WhatsApp Order & Booking Instant Alerts',
+      'Speed & Conversion Rate Optimization',
+      'Customer Account & Guest Checkout Flow',
+      '7 Business Days Delivery & Priority Setup'
+    ]
+  },
+  {
+    id: 21,
+    service_id: 'web_development',
+    service_name: 'Website Development',
+    plan_name: 'Enterprise Scaler Portal',
+    price: 380,
+    delivery_days: 10,
+    badge: 'Enterprise Grade',
+    tagline: 'Custom full-stack web application with client portal, database & workflows.',
+    features: [
+      'Unlimited Dynamic Database Pages & CMS',
+      'Dedicated Client Portal & Admin Dashboard',
+      'Custom API Integrations, Webhooks & Auth',
+      'Enterprise Role-Based Access Control',
+      'Priority Engineering & 60-Day Warranty'
+    ]
+  },
+
+  // 2. AI Chatbots ($120 - $360)
+  {
+    id: 9,
+    service_id: 'ai_chatbots',
+    service_name: 'AI Chatbots',
+    plan_name: 'Smart FAQ & Business Chatbot',
+    price: 120,
+    delivery_days: 3,
+    badge: 'Essential AI',
+    tagline: 'Answers customer questions instantly 24/7 trained on your business.',
+    features: [
+      'Trained on Custom Business Knowledge Base',
+      'Website Live Chat Embed Widget',
+      'Sub-350ms Ultra-Fast Response Time',
+      'Lead Contact Info Collection & Email Alerts',
+      'Multi-Language Automated Translation'
+    ]
+  },
+  {
+    id: 10,
+    service_id: 'ai_chatbots',
+    service_name: 'AI Chatbots',
+    plan_name: 'Lead Qualification & Sales Closer Bot',
+    price: 220,
+    delivery_days: 5,
+    is_popular: 1,
+    badge: 'High ROI Closer',
+    tagline: 'Proactively engages visitors, qualifies budget, and books meetings.',
+    features: [
+      'Proactive Greeting & Sales Qualification Funnel',
+      'Direct Calendar & Meeting Booking Sync',
+      'CRM & Google Sheets Instant Lead Push',
+      'Objection Handling & Pricing Consultation',
+      'Chat Transcript Logging & Analytics'
+    ]
+  },
+  {
+    id: 11,
+    service_id: 'ai_chatbots',
+    service_name: 'AI Chatbots',
+    plan_name: 'Autonomous Multichannel AI Concierge',
+    price: 360,
+    delivery_days: 7,
+    badge: 'Omnichannel Suite',
+    tagline: 'Unified AI brain across Website, WhatsApp, and social channels.',
+    features: [
+      'Unified Website + WhatsApp Business Bot',
+      'Cross-Channel Customer Memory Retention',
+      'Live Human Agent Handoff Protocol',
+      'Automated Order & Booking Confirmations',
+      'Voice Memo Speech-to-Text Support'
+    ]
+  },
+
+  // 3. Autonomous AI Agents ($180 - $590)
+  {
+    id: 12,
+    service_id: 'ai_agents',
+    service_name: 'Autonomous AI Agents',
+    plan_name: 'Workflow & Data Automator Agent',
+    price: 180,
+    delivery_days: 4,
+    badge: 'Time Saver',
+    tagline: 'Automates repetitive tasks, data synchronization, and reporting.',
+    features: [
+      'Automated Web Scraping & Data Extraction',
+      'Webhook & Third-Party API Orchestration',
+      'Automated Daily / Weekly Email Reports',
+      'Document Parsing & CRM Auto-Updates',
+      'Zero Human Intervention Execution'
+    ]
+  },
+  {
+    id: 13,
+    service_id: 'ai_agents',
+    service_name: 'Autonomous AI Agents',
+    plan_name: 'Autonomous Lead Hunter & Research Agent',
+    price: 340,
+    delivery_days: 6,
+    is_popular: 1,
+    badge: 'Lead Gen Engine',
+    tagline: 'Finds, enriches, and scores high-ticket B2B business prospects.',
+    features: [
+      'Google Maps & Web Automated Lead Discovery',
+      'Email & Phone Verification & Scoring Engine',
+      'AI Audit of Prospect Website & Pain Points',
+      'Automated Cold Outreach Drafter (WhatsApp/Email)',
+      'Export Verified Leads to CSV / Excel / CRM'
+    ]
+  },
+  {
+    id: 14,
+    service_id: 'ai_agents',
+    service_name: 'Autonomous AI Agents',
+    plan_name: 'Cognitive Multi-Agent Enterprise Swarm',
+    price: 590,
+    delivery_days: 10,
+    badge: 'Cutting Edge',
+    tagline: 'Team of specialized collaborative agents executing complex operations.',
+    features: [
+      'Multi-Agent Collaborative Architecture',
+      'Researcher, Analyst, Copywriter & Reviewer Agents',
+      'Self-Healing & Error-Correction Workflows',
+      'Continuous 24/7 Enterprise Background Operations',
+      'Dedicated Admin Dashboard & Audit Logs'
+    ]
+  },
+
+  // 4. AI Calling Voice Agents ($250 - $750)
+  {
+    id: 15,
+    service_id: 'ai_calling_agents',
+    service_name: 'AI Calling Voice Agents',
+    plan_name: 'Inbound AI Receptionist & Scheduler',
+    price: 250,
+    delivery_days: 5,
+    badge: '24/7 Voice Desk',
+    tagline: 'Answers phone calls in ultra-realistic human voice and books clients.',
+    features: [
+      'Sub-450ms Ultra-Fast Voice Latency',
+      'Human-Like Tone, Breathing & Pauses',
+      'Direct Calendar Appointment Booking on Call',
+      'FAQ Answering & Call Transfer Protocol',
+      'Instant SMS Confirmation to Callers'
+    ]
+  },
+  {
+    id: 16,
+    service_id: 'ai_calling_agents',
+    service_name: 'AI Calling Voice Agents',
+    plan_name: 'Outbound Lead Qualification Voice Agent',
+    price: 450,
+    delivery_days: 7,
+    is_popular: 1,
+    badge: 'Outbound Growth',
+    tagline: 'Dials cold & warm leads, pitches services, and schedules demos.',
+    features: [
+      'Automated Outbound List Dialing',
+      'Dynamic Objection Handling & Value Pitching',
+      'Live Interest Scoring & Warm Transfer to Founder',
+      'Audio Recording & AI Call Summary to Email',
+      'CRM Integration (HubSpot, GoHighLevel, etc.)'
+    ]
+  },
+  {
+    id: 17,
+    service_id: 'ai_calling_agents',
+    service_name: 'AI Calling Voice Agents',
+    plan_name: 'Omnichannel Enterprise Voice Concierge',
+    price: 750,
+    delivery_days: 12,
+    badge: 'Enterprise Voice',
+    tagline: 'Full-scale telephonic AI operations for multi-location businesses.',
+    features: [
+      'Multi-Line Concurrent Call Handling (50+ calls)',
+      'Custom Voice Cloning & Brand Tone Design',
+      'Complex Multi-Department Call Routing',
+      'End-to-End Enterprise Phone Number Provisioning',
+      'Dedicated SLA & Real-Time Monitoring'
+    ]
+  }
+];
+
+const SERVICE_CATEGORIES = [
+  {
+    id: 'web_development',
+    name: 'Website Development',
+    badge: 'From $80',
+    icon: Globe,
+    desc: 'High-speed custom websites (excluding hosting). 100% client ownership.'
+  },
+  {
+    id: 'ai_chatbots',
+    name: 'AI Chatbots',
+    badge: 'From $120',
+    icon: MessageSquare,
+    desc: 'Sub-350ms instant lead capture, sales closer & multichannel support bots.'
+  },
+  {
+    id: 'ai_agents',
+    name: 'Autonomous AI Agents',
+    badge: 'From $180',
+    icon: Bot,
+    desc: '24/7 B2B lead hunting, data pipelines & autonomous agent swarms.'
+  },
+  {
+    id: 'ai_calling_agents',
+    name: 'AI Calling Voice Agents',
+    badge: 'From $250',
+    icon: PhoneCall,
+    desc: 'Human-like inbound receptionists & outbound sales qualification calling.'
+  }
+];
 
 export default function CustomerPortalSection({ onBookMeeting, onExploreProjects, onNavigate }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -78,9 +355,11 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
   const [projects, setProjects] = useState([]);
   const [invoices, setInvoices] = useState([]);
 
-  // Start Project Modal & Form State
+  // Start Project Modal & Pricing Packages State
   const [isStartProjectOpen, setIsStartProjectOpen] = useState(false);
-  const [projServices, setProjServices] = useState(['web_development']);
+  const [allPackages, setAllPackages] = useState(DEFAULT_SERVICE_PACKAGES);
+  const [selectedPackageIds, setSelectedPackageIds] = useState([18]); // Default to Starter Launch Website ($80)
+  const [activeModalCategory, setActiveModalCategory] = useState('web_development');
   const [projTitle, setProjTitle] = useState('');
   const [projRequirements, setProjRequirements] = useState('');
   const [projTimeline, setProjTimeline] = useState('Standard (1-2 Weeks)');
@@ -145,6 +424,29 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     }
   }, [resendCooldown]);
 
+  // Load public services packages from backend API (with fallback to DEFAULT_SERVICE_PACKAGES)
+  useEffect(() => {
+    fetchPortfolioServices()
+      .then(data => {
+        if (Array.isArray(data) && data.length > 0) {
+          const formatted = data.map(item => ({
+            ...item,
+            id: Number(item.id) || item.id,
+            features: typeof item.features === 'string' 
+              ? (JSON.parse(item.features || '[]')) 
+              : (Array.isArray(item.features) ? item.features : [])
+          }));
+          setAllPackages(formatted);
+          // If default package 18 is not present, choose the first web_development package
+          if (!formatted.some(p => p.id === 18)) {
+            const firstWeb = formatted.find(p => p.service_id === 'web_development') || formatted[0];
+            if (firstWeb) setSelectedPackageIds([firstWeb.id]);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const clearMessages = () => {
     setErrorMessage('');
     setSuccessMessage('');
@@ -187,43 +489,29 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     }
   };
 
-  const availableServices = [
-    {
-      id: 'web_development',
-      name: 'Website Development',
-      badge: 'From $80 (Excl. Hosting)',
-      desc: 'High-speed custom websites, mobile-responsive, modern UI/UX, SEO optimized.',
-      icon: Globe
-    },
-    {
-      id: 'ai_chatbots',
-      name: 'AI Chatbots',
-      badge: 'Sub-350ms Latency',
-      desc: 'Real-time sales closing & client concierge trained on custom business knowledge.',
-      icon: MessageSquare
-    },
-    {
-      id: 'ai_agents',
-      name: 'Autonomous AI Agents',
-      badge: 'Lead Gen & Swarms',
-      desc: 'Autonomous lead hunters, research swarms, automated outreach & CRM integrations.',
-      icon: Bot
-    },
-    {
-      id: 'ai_calling_agents',
-      name: 'AI Calling Voice Agents',
-      badge: '24/7 Phone Receptionist',
-      desc: 'Ultra-low latency, natural voice AI handling inbound & outbound phone inquiries.',
-      icon: PhoneCall
-    }
-  ];
+  const selectedPackages = allPackages.filter(pkg => selectedPackageIds.includes(pkg.id));
+  const hasWebDevSelected = selectedPackages.some(pkg => pkg.service_id === 'web_development');
 
-  const toggleService = (sId) => {
-    if (projServices.includes(sId)) {
-      if (projServices.length === 1) return; // Keep at least one selected
-      setProjServices(projServices.filter(id => id !== sId));
+  // Multi-Service Bundle Discount calculation (10% for 2 services, 15% for 3, 25% for 4)
+  const uniqueServiceCategories = Array.from(new Set(selectedPackages.map(p => p.service_id)));
+  let bundleDiscountPercent = 0;
+  if (uniqueServiceCategories.length >= 4) bundleDiscountPercent = 25;
+  else if (uniqueServiceCategories.length === 3) bundleDiscountPercent = 15;
+  else if (uniqueServiceCategories.length === 2) bundleDiscountPercent = 10;
+
+  const originalTotal = selectedPackages.reduce((sum, p) => sum + (Number(p.price) || 0), 0);
+  const discountedTotal = Math.round(originalTotal * (1 - bundleDiscountPercent / 100));
+
+  const togglePackage = (pkgId) => {
+    if (selectedPackageIds.includes(pkgId)) {
+      if (selectedPackageIds.length === 1) {
+        setProjFormError('Please keep at least one service package pricing option selected.');
+        return;
+      }
+      setSelectedPackageIds(selectedPackageIds.filter(id => id !== pkgId));
     } else {
-      setProjServices([...projServices, sId]);
+      setSelectedPackageIds([...selectedPackageIds, pkgId]);
+      setProjFormError('');
     }
   };
 
@@ -268,8 +556,8 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     e.preventDefault();
     setProjFormError('');
 
-    if (projServices.length === 0) {
-      setProjFormError('Please select at least one service.');
+    if (selectedPackages.length === 0) {
+      setProjFormError('Please select at least one service package pricing option.');
       return;
     }
 
@@ -286,21 +574,27 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
       if (currentUser?.phone || phone) formData.append('customer_phone', currentUser?.phone || phone);
       if (currentUser?.company_name || company) formData.append('company_name', currentUser?.company_name || company);
       
-      const titleToUse = projTitle.trim() || `${projServices.map(s => {
-        const found = availableServices.find(a => a.id === s);
-        return found ? found.name : s;
-      }).join(' + ')} Project`;
+      const titleToUse = projTitle.trim() || 
+        `${selectedPackages.map(s => s.plan_name).join(' + ')} Project`;
       formData.append('project_title', titleToUse);
       
-      formData.append('services_selected', JSON.stringify(projServices.map(s => {
-        const found = availableServices.find(a => a.id === s);
-        return found ? found.name : s;
-      })));
+      // Store formatted packages with their exact pricing
+      const servicesSelectedStrings = selectedPackages.map(s => 
+        `${s.service_name || s.category_name || s.service_id}: ${s.plan_name} ($${s.price})`
+      );
+      formData.append('services_selected', JSON.stringify(servicesSelectedStrings));
+
+      // Pass calculated investment with bundle discount details
+      const budgetValue = bundleDiscountPercent > 0
+        ? `$${discountedTotal} ($${originalTotal} with ${bundleDiscountPercent}% Multi-Service Bundle Discount)`
+        : `$${originalTotal}`;
+      formData.append('budget', budgetValue);
+
       formData.append('requirements', projRequirements.trim());
       formData.append('timeline', projTimeline);
       if (projExternalLinks.trim()) formData.append('external_links', projExternalLinks.trim());
 
-      // Append logo if provided
+      // Append logo if provided and Web Development package is selected
       if (projLogoFile) {
         formData.append('logo_file', projLogoFile);
       }
@@ -320,6 +614,8 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
         // Reset form
         setProjTitle('');
         setProjRequirements('');
+        setSelectedPackageIds([18]);
+        setActiveModalCategory('web_development');
         if (projLogoPreview) URL.revokeObjectURL(projLogoPreview);
         setProjLogoFile(null);
         setProjLogoPreview(null);
@@ -1124,7 +1420,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                           <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-cyan-400" />
                         </h5>
                         <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-                          Select our services, enter requirements, attach brand logo & files/videos to initiate an engineering sprint.
+                          Select service packages by pricing options, describe requirements, attach brand logo & files to launch your sprint.
                         </p>
                       </div>
                       <div className="pt-2 border-t border-cyan-500/20 text-[11px] font-bold text-cyan-300 flex items-center gap-1">
@@ -1241,6 +1537,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                               </div>
                               <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
                                 <span>Lead Architect: {p.lead_architect || 'Hafiz Ahmad Raza'}</span>
+                                {p.budget && <span>&bull; Investment: <strong className="text-emerald-400 font-mono">{p.budget}</strong></span>}
                                 {p.timeline && <span>&bull; Timeline: {p.timeline}</span>}
                                 {p.created_at && <span>&bull; Submitted: {new Date(p.created_at).toLocaleDateString()}</span>}
                               </p>
@@ -1469,61 +1766,211 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
             {/* Form */}
             <form onSubmit={handleStartProjectSubmit} className="space-y-6">
               
-              {/* 1. SELECT OUR SERVICES (ONE OR MULTIPLE) */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
+              {/* 1. SELECT SERVICE PACKAGES BY PRICING OPTION (ONE OR MULTIPLE) */}
+              <div className="space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-mono">1</span>
-                    <span>Select Services (Choose One or Multiple) *</span>
+                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-mono font-bold">1</span>
+                    <span>Select Service Packages & Pricing Options *</span>
                   </label>
-                  <span className="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
-                    {projServices.length} Selected
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 px-2.5 py-1 rounded-full border border-cyan-500/20 font-bold">
+                      {selectedPackages.length} {selectedPackages.length === 1 ? 'Package' : 'Packages'} Selected
+                    </span>
+                    {bundleDiscountPercent > 0 && (
+                      <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/30 font-bold">
+                        {bundleDiscountPercent}% Bundle OFF
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {availableServices.map((svc) => {
-                    const Icon = svc.icon;
-                    const isSelected = projServices.includes(svc.id);
+                {/* Service Category Switcher Tabs */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none border-b border-slate-800/80">
+                  {SERVICE_CATEGORIES.map((cat) => {
+                    const Icon = cat.icon;
+                    const isCatActive = activeModalCategory === cat.id;
+                    const countInCat = selectedPackages.filter(p => p.service_id === cat.id).length;
                     return (
-                      <div
-                        key={svc.id}
-                        onClick={() => toggleService(svc.id)}
-                        className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 relative select-none ${
-                          isSelected
-                            ? 'bg-cyan-950/30 border-cyan-500/80 shadow-md shadow-cyan-500/15'
-                            : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setActiveModalCategory(cat.id)}
+                        className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 border cursor-pointer ${
+                          isCatActive
+                            ? 'bg-gradient-to-r from-blue-900/40 via-cyan-950/60 to-slate-900 border-cyan-400 text-white shadow-md shadow-cyan-500/20 ring-1 ring-cyan-400/40'
+                            : 'bg-slate-950/60 hover:bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800/90'
                         }`}
                       >
-                        <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${
-                          isSelected ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-500'
-                        }`}>
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div className="flex-1 min-w-0 pr-6">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <h5 className="text-xs font-bold text-white">{svc.name}</h5>
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                              {svc.badge}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
-                            {svc.desc}
-                          </p>
-                        </div>
-                        <div className={`absolute top-3 right-3 w-4 h-4 rounded-full flex items-center justify-center border transition-all ${
-                          isSelected ? 'bg-cyan-500 border-cyan-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-transparent'
-                        }`}>
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                      </div>
+                        <Icon className={`w-3.5 h-3.5 ${isCatActive ? 'text-cyan-400' : 'text-slate-500'}`} />
+                        <span>{cat.name}</span>
+                        <span className="text-[10px] font-mono text-slate-400 font-normal">({cat.badge})</span>
+                        {countInCat > 0 && (
+                          <span className="w-4 h-4 rounded-full bg-cyan-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
+                            {countInCat}
+                          </span>
+                        )}
+                      </button>
                     );
                   })}
                 </div>
+
+                {/* Category Scope Notice */}
+                {activeModalCategory === 'web_development' && (
+                  <div className="px-3.5 py-2 rounded-xl bg-blue-950/20 border border-blue-500/20 text-[11px] text-blue-300 flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span><strong>Transparent Architecture:</strong> Website development plans exclude hosting fees so you retain 100% domain and server ownership. We deploy & configure DNS/SSL for free.</span>
+                  </div>
+                )}
+
+                {/* Packages Grid for Active Category */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {allPackages
+                    .filter(pkg => pkg.service_id === activeModalCategory)
+                    .map((pkg) => {
+                      const isSelected = selectedPackageIds.includes(pkg.id);
+                      return (
+                        <div
+                          key={pkg.id}
+                          onClick={() => togglePackage(pkg.id)}
+                          className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between relative select-none group ${
+                            isSelected
+                              ? 'bg-gradient-to-br from-cyan-950/40 via-slate-900/90 to-slate-950 border-cyan-400 shadow-lg shadow-cyan-500/20 ring-1 ring-cyan-400/40'
+                              : 'bg-slate-950/70 hover:bg-slate-900/90 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            {/* Card Header */}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-1 pr-6">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <h5 className="text-xs sm:text-sm font-black text-white group-hover:text-cyan-300 transition-colors">
+                                    {pkg.plan_name}
+                                  </h5>
+                                  {pkg.badge && (
+                                    <span className={`text-[9px] font-bold font-mono px-2 py-0.5 rounded-full border ${
+                                      pkg.is_popular
+                                        ? 'bg-gradient-to-r from-amber-400/20 to-orange-500/20 text-orange-300 border-orange-400/50'
+                                        : 'bg-slate-800 text-slate-300 border-slate-700'
+                                    }`}>
+                                      {pkg.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-400 leading-snug">
+                                  {pkg.tagline}
+                                </p>
+                              </div>
+
+                              {/* Checkbox indicator */}
+                              <div className={`absolute top-3.5 right-3.5 w-5 h-5 rounded-lg flex items-center justify-center border transition-all ${
+                                isSelected
+                                  ? 'bg-cyan-500 border-cyan-400 text-slate-950 shadow-md shadow-cyan-500/30'
+                                  : 'border-slate-700 bg-slate-900 text-transparent group-hover:border-slate-600'
+                              }`}>
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </div>
+                            </div>
+
+                            {/* Price & Delivery Row */}
+                            <div className="pt-2 border-t border-slate-800/80 flex items-baseline justify-between">
+                              <div className="flex items-baseline gap-1">
+                                <span className="text-xl sm:text-2xl font-black text-white text-emerald-400">
+                                  ${pkg.price}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-semibold uppercase">
+                                  /one-time
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 text-[10px] font-mono text-cyan-400">
+                                <Clock className="w-3 h-3" />
+                                <span>{pkg.delivery_days} Business Days</span>
+                              </div>
+                            </div>
+
+                            {/* Features Preview */}
+                            {Array.isArray(pkg.features) && pkg.features.length > 0 && (
+                              <ul className="pt-2 border-t border-slate-800/60 space-y-1 text-xs text-slate-300">
+                                {pkg.features.slice(0, 3).map((feat, fIdx) => (
+                                  <li key={fIdx} className="flex items-start gap-1.5 leading-snug">
+                                    <CheckCircle2 className="w-3 h-3 text-cyan-400 shrink-0 mt-0.5" />
+                                    <span className="text-[10px] text-slate-300">{feat}</span>
+                                  </li>
+                                ))}
+                                {pkg.features.length > 3 && (
+                                  <li className="text-[9px] text-slate-500 font-mono italic pl-4">
+                                    + {pkg.features.length - 3} more specifications
+                                  </li>
+                                )}
+                              </ul>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+
+                {/* Selected Packages Scope & Live Investment Breakdown */}
+                {selectedPackages.length > 0 && (
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-cyan-500/30 space-y-3 shadow-inner">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold block">
+                          Selected Scope ({selectedPackages.length} {selectedPackages.length === 1 ? 'Package' : 'Packages'}):
+                        </span>
+                        {bundleDiscountPercent > 0 && (
+                          <div className="inline-flex items-center gap-1.5 text-[10px] font-bold font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            <Sparkles className="w-3 h-3 text-emerald-400" />
+                            <span>{bundleDiscountPercent}% Multi-Service Bundle Discount Applied!</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Total Investment Display */}
+                      <div className="text-left sm:text-right flex sm:flex-col items-baseline sm:items-end justify-between gap-1.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-800">
+                        <span className="text-[10px] uppercase font-mono text-slate-400">Total Investment:</span>
+                        <div className="flex items-baseline gap-2">
+                          {bundleDiscountPercent > 0 && (
+                            <span className="text-xs text-slate-500 line-through font-mono">
+                              ${originalTotal}
+                            </span>
+                          )}
+                          <span className="text-xl font-black text-emerald-400 font-mono">
+                            ${discountedTotal}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Chips for Selected Packages */}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {selectedPackages.map((pkg) => (
+                        <span
+                          key={pkg.id}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-cyan-950/60 text-cyan-300 border border-cyan-800/60"
+                        >
+                          <span className="font-semibold text-white">{pkg.plan_name}</span>
+                          <span className="text-[10px] font-mono text-cyan-400 font-bold">(${pkg.price})</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePackage(pkg.id);
+                            }}
+                            className="hover:text-rose-400 ml-0.5 p-0.5 cursor-pointer text-slate-400"
+                            title="Remove package"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 2. IMPORTANT OPTION: BRAND LOGO IMAGE FOR WEBSITE DEVELOPMENT */}
-              {projServices.includes('web_development') && (
+              {hasWebDevSelected && (
                 <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-blue-950/40 via-slate-900/90 to-slate-950 border-2 border-blue-500/50 shadow-xl shadow-blue-500/10 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
@@ -1753,7 +2200,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                   ) : (
                     <>
                       <Rocket className="w-3.5 h-3.5" />
-                      <span>Submit Project Brief & Launch</span>
+                      <span>Submit Project Brief & Launch {discountedTotal > 0 ? `($${discountedTotal})` : ''}</span>
                     </>
                   )}
                 </button>
