@@ -53,6 +53,66 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'pt', label: 'Português', flag: '🇵🇹', speechLang: 'pt-PT' }
 ];
 
+/**
+ * Strips special words, markdown tokens, asterisks, bullet points, emojis,
+ * raw URLs, and technical markup so the Calling Agent ONLY speaks natural,
+ * human, conversational text and completely ignores/filters out special symbols.
+ */
+export function cleanTextForCallingAgent(rawText) {
+  if (!rawText || typeof rawText !== 'string') return '';
+  
+  let clean = rawText;
+
+  // 1. Remove markdown links [anchor](url) -> keep anchor text
+  clean = clean.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+
+  // 2. Remove raw URLs (https://..., http://..., wa.me/..., meet.google.com/...)
+  clean = clean.replace(/(?:https?|ftp):\/\/\S+/gi, '');
+  clean = clean.replace(/\b(?:www\.)[a-z0-9\-._~:/?#[\]@!$&'()*+,;=]+/gi, '');
+  clean = clean.replace(/wa\.me\/\S+/gi, 'WhatsApp');
+  clean = clean.replace(/meet\.google\.com\/\S+/gi, 'Google Meet');
+
+  // 3. Spoken format for email addresses
+  clean = clean.replace(/support@harwebsolutions\.site/gi, 'support at har web solutions dot site');
+  clean = clean.replace(/[\w.-]+@[\w.-]+\.\w+/gi, '');
+
+  // 4. Natural spoken currency conversion ($80 -> 80 dollars)
+  clean = clean.replace(/\$(\d+(?:\.\d+)?)/g, '$1 dollars');
+
+  // 5. Convert common symbols to spoken words
+  clean = clean.replace(/&/g, ' and ');
+  clean = clean.replace(/%/g, ' percent');
+  clean = clean.replace(/@/g, ' at ');
+  clean = clean.replace(/\+/g, ' plus ');
+
+  // 6. Strip bullet points, list numbers (e.g. "1. ", "• ", "- ", "* ")
+  clean = clean.replace(/^[\s*•\-–—►▪▫✓✔★\d+.)]+\s+/gm, '');
+  clean = clean.replace(/[\n\r]+[\s*•\-–—►▪▫✓✔★\d+.)]+\s+/g, '. ');
+
+  // 7. Strip emojis and unicode pictorial symbols completely
+  clean = clean.replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1F018}-\u{1F270}\u{2388}-\u{2B55}\u{FE00}-\u{FE0F}\u{1FA00}-\u{1FAFF}]/gu, '');
+
+  // 8. Strip markdown symbols (*, **, _, __, ~, ~~, `, ```, #, ##, ###, >, ---)
+  clean = clean.replace(/```[\s\S]*?```/g, '');
+  clean = clean.replace(/`([^`]+)`/g, '$1');
+  clean = clean.replace(/[*_~`#>]+/g, '');
+  clean = clean.replace(/[-–—]{2,}/g, '');
+
+  // 9. Strip brackets, braces, parentheses, pipes, slashes, backslashes, quotes
+  clean = clean.replace(/[[\]{}()|\\/<>^~]/g, ' ');
+  clean = clean.replace(/["'“”‘’]/g, '');
+
+  // 10. Collapse repeated punctuation to single
+  clean = clean.replace(/\.{2,}/g, '.');
+  clean = clean.replace(/!{2,}/g, '!');
+  clean = clean.replace(/\?{2,}/g, '?');
+
+  // 11. Normalize whitespace into smooth conversational text
+  clean = clean.replace(/\s+/g, ' ').trim();
+
+  return clean;
+}
+
 // Sub-component: Audio Player for Voice Note Chat Bubbles
 function AudioBubblePlayer({ audioUrl, isUser = false, detectedLanguage = null }) {
   const audioRef = useRef(null);
@@ -716,7 +776,8 @@ export default function FloatingChatWidget({ onBookMeeting }) {
         message: spokenText,
         session_id: sessionId,
         referral_code: referralCode || undefined,
-        conversation_history: callHistoryRef.current
+        conversation_history: callHistoryRef.current,
+        is_call: true
       });
 
       if (res.session_id && res.session_id !== sessionId) {
@@ -730,15 +791,17 @@ export default function FloatingChatWidget({ onBookMeeting }) {
         callHistoryRef.current.push({ role: 'assistant', content: res.reply });
         await speakCallMessage(res.reply, replyLang);
       } else {
-        await speakCallMessage(res.reply || "I am listening! Could you please repeat that?", selectedLang);
+        await speakCallMessage(res.reply || "I am listening! How can I help you close this project with our team?", selectedLang);
       }
     } catch (err) {
-      await speakCallMessage(err.message || "I'm listening again now!", selectedLang);
+      await speakCallMessage(err.message || "I am listening again now!", selectedLang);
     }
   };
 
   const speakCallMessage = async (textToSpeak, langCode = 'auto') => {
-    setLiveAiTranscript(textToSpeak);
+    // Strictly sanitize text so the calling agent ONLY speaks natural conversational words and ignores special symbols
+    const cleanSpoken = cleanTextForCallingAgent(textToSpeak);
+    setLiveAiTranscript(cleanSpoken || textToSpeak);
     setCallState('speaking');
 
     if (isSpeakerMuted) {
@@ -748,28 +811,33 @@ export default function FloatingChatWidget({ onBookMeeting }) {
       return;
     }
 
+    if (!cleanSpoken) {
+      resumeListening();
+      return;
+    }
+
     const actualLang = (langCode && langCode !== 'auto') ? langCode : (selectedLang !== 'auto' ? selectedLang : 'auto');
 
     try {
-      // 1. Backend neural voice synthesis in the caller's language
-      const synthRes = await synthesizePortfolioSpeech(textToSpeak, actualLang);
+      // 1. Backend neural voice synthesis in the caller's language with clean words
+      const synthRes = await synthesizePortfolioSpeech(cleanSpoken, actualLang);
       if (synthRes.success && synthRes.audio_base64) {
         callAudioRef.current.src = synthRes.audio_base64;
         callAudioRef.current.onended = () => {
           resumeListening();
         };
         callAudioRef.current.onerror = () => {
-          fallbackBrowserSpeech(textToSpeak, synthRes.detected_language || actualLang);
+          fallbackBrowserSpeech(cleanSpoken, synthRes.detected_language || actualLang);
         };
         await callAudioRef.current.play();
         return;
       }
     } catch (err) {
-      console.warn('Backend multilingual TTS synthesis notice, using browser speech fallback:', err);
+      console.warn('Backend multilingual TTS notice, using browser speech fallback:', err);
     }
 
-    // 2. Fallback: Browser SpeechSynthesis with language matching
-    fallbackBrowserSpeech(textToSpeak, actualLang);
+    // 2. Fallback: Browser SpeechSynthesis with natural voice matching and clean spoken text
+    fallbackBrowserSpeech(cleanSpoken, actualLang);
   };
 
   const fallbackBrowserSpeech = (textToSpeak, langCode = 'en') => {
@@ -779,16 +847,32 @@ export default function FloatingChatWidget({ onBookMeeting }) {
     }
 
     window.speechSynthesis.cancel();
-    const cleanText = textToSpeak.replace(/[*_~`#]/g, '').slice(0, 300);
+    const cleanText = cleanTextForCallingAgent(textToSpeak).slice(0, 500);
+    if (!cleanText) {
+      resumeListening();
+      return;
+    }
+
     const utterance = new SpeechSynthesisUtterance(cleanText);
     
     // Resolve speech lang code
     const langObj = SUPPORTED_LANGUAGES.find(l => l.code === langCode);
-    if (langObj && langObj.speechLang) {
-      utterance.lang = langObj.speechLang;
-    } else {
-      utterance.lang = 'en-US';
-    }
+    const targetSpeechLang = langObj && langObj.speechLang ? langObj.speechLang : 'en-US';
+    utterance.lang = targetSpeechLang;
+
+    // Pick best natural sounding browser voice
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length > 0) {
+        const matchedVoice = voices.find(v => v.lang === targetSpeechLang && (v.name.includes('Natural') || v.name.includes('Google') || v.name.includes('Microsoft') || v.name.includes('Neural') || v.name.includes('Online')))
+          || voices.find(v => v.lang === targetSpeechLang)
+          || voices.find(v => v.lang.startsWith(targetSpeechLang.split('-')[0]))
+          || voices.find(v => v.default);
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+      }
+    } catch (e) {}
 
     utterance.rate = 1.0;
     utterance.pitch = 1.0;
@@ -838,12 +922,11 @@ export default function FloatingChatWidget({ onBookMeeting }) {
   const currentLangObj = SUPPORTED_LANGUAGES.find(l => l.code === selectedLang) || SUPPORTED_LANGUAGES[0];
 
   const quickQuestions = [
-    "What are your website pricing plans?",
-    "ویب سائٹ کی قیمت اور پیکجز کیا ہیں؟",
-    "كم تكلفة تصميم المواقع والذكاء الاصطناعي؟",
-    "¿Cuáles son los planes de sitios web?",
-    "How does the 25% bundle discount work?",
-    "Can you book a Google Meet with Hafiz Ahmad Raza?"
+    "What are your website pricing plans (from $80)?",
+    "Can you architect custom AI agents or platforms for my business?",
+    "How does the 25% multi-service bundle discount work?",
+    "How fast can you launch my project (turnaround time)?",
+    "Book a 15-minute Google Meet with Hafiz Ahmad Raza"
   ];
 
   return (

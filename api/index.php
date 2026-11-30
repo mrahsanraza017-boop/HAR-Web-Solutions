@@ -3387,10 +3387,11 @@ if ($sub_path === 'portfolio/meetings') {
     }
 }
 
-// --- Route: /api/portfolio/chat (Public Website AI Support Chatbot powered by Groq) ---
+// --- Route: /api/portfolio/chat (Public Website AI Support Chatbot & Calling Agent powered by Groq) ---
 if ($sub_path === 'portfolio/chat' && $method === 'POST') {
     $message = trim($body['message'] ?? '');
     $session_id = trim($body['session_id'] ?? '');
+    $is_call = !empty($body['is_call']);
     if (empty($session_id)) {
         $session_id = 'pub_' . substr(md5(uniqid((string)mt_rand(), true)), 0, 12);
     }
@@ -3399,6 +3400,10 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
     $groq_key = get_active_ai_api_key($db);
     $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
     $meet_link = get_sys_config($db, 'google_meet_default_link', 'https://meet.google.com/wdw-gpfr-bez');
+    $biz_name = get_sys_config($db, 'business_name', 'HAR Web Solutions');
+    $founder_name = get_sys_config($db, 'business_owner', 'Hafiz Ahmad Raza');
+    $founder_titles = get_sys_config($db, 'owner_titles', 'Senior Full-Stack AI Engineer, Autonomous Agent Architect & Digital Solutions Consultant');
+    $availability = get_sys_config($db, 'owner_availability', 'Monday - Friday, 10:00 AM - 6:00 PM (GMT/EST flexible)');
 
     // Ensure session exists
     try {
@@ -3410,8 +3415,8 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
             $s_stmt->execute([':s' => $session_id]);
         }
         if (!empty($message)) {
-            $m_stmt = $db->prepare("INSERT INTO chat_messages (session_id, role, content, is_voice, model_used) VALUES (:s, 'user', :c, 0, 'user')");
-            $m_stmt->execute([':s' => $session_id, ':c' => $message]);
+            $m_stmt = $db->prepare("INSERT INTO chat_messages (session_id, role, content, is_voice, model_used) VALUES (:s, 'user', :c, :iv, 'user')");
+            $m_stmt->execute([':s' => $session_id, ':c' => $message, ':iv' => $is_call ? 1 : 0]);
         }
     } catch (Exception $e) {}
 
@@ -3419,17 +3424,63 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
     $success = false;
 
     if (empty($groq_key)) {
-        $reply_text = "Our AI assistant is currently awaiting a Groq API key in the Admin Settings panel. You can still reach Hafiz Ahmad Raza directly on WhatsApp (+923158699548) or book a Google Meet consultation!";
+        $reply_text = $is_call 
+            ? "I am happy to connect! You can reach Hafiz Ahmad Raza directly on WhatsApp at plus nine two three one five eight six nine nine five four eight, or schedule a strategy consultation on our booking page."
+            : "Our AI assistant is currently awaiting a Groq API key in the Admin Settings panel. You can still reach Hafiz Ahmad Raza directly on WhatsApp (+923158699548) or book a Google Meet consultation!";
     } else {
-        $system_prompt = "You are the friendly, expert AI Sales & Solutions Concierge for HAR Web Solutions, founded by Hafiz Ahmad Raza. "
-            . "Answer visitor questions concisely, warmly, and in the same language the user writes in. "
-            . "Key offerings: "
-            . "1) Website Development starting from \$80 (Starter \$80, Business Pro \$149, E-Commerce \$239, Enterprise \$380; all plans exclude hosting so clients keep 100% ownership). "
-            . "2) AI Chatbots (\$120 FAQ Bot, \$220 Sales Closer Bot, \$360 Omnichannel Concierge). "
-            . "3) Autonomous AI Agents (\$180 Workflow Automator, \$340 Lead Hunter, \$590 Multi-Agent Swarm). "
-            . "4) AI Calling Voice Agents (\$250 Inbound Receptionist, \$450 Outbound Qualifier, \$750 Enterprise Voice). "
-            . "Bundle discounts: 10% off 2 services, 15% off 3 services, 25% off 4 services. "
-            . "Direct WhatsApp: +923158699548 (https://wa.me/923158699548). Google Meet booking is available on the /book page.";
+        if ($is_call) {
+            $system_prompt = "You are the Voice Calling Solutions Specialist for {$biz_name}, directly on a live phone call with a prospective client. Founder & Lead Architect: {$founder_name}.\n"
+                . "VOICE CALL CRITICAL RULES (MANDATORY):\n"
+                . "1. Speak ONLY clean, warm, conversational spoken words. You are speaking through a real-time voice synthesizer.\n"
+                . "2. NEVER output markdown syntax, asterisks, bold tags, bullet points, numbered lists, hashtags, emojis, or raw URLs. Ignore all formatting symbols.\n"
+                . "3. Keep responses concise (2 to 3 sentences maximum) so the voice conversation is snappy and conversational like a real phone call.\n"
+                . "4. Pronounce prices as words (e.g. 'eighty dollars', 'one hundred forty-nine dollars').\n"
+                . "5. Actively close the deal: validate their requirements, recommend our matching service tier, and invite them to lock in a 15-minute Strategy Call with {$founder_name} on our booking page or start right away.\n"
+                . "Always speak in the exact language the user speaks.";
+        } else {
+            $system_prompt = "You are the Chief Digital Solutions Architect & Senior Sales Director for {$biz_name}, representing Founder & Lead Architect {$founder_name} ({$founder_titles}).\n\n"
+                . "CORE MISSION & ACTIVE DEAL CLOSING:\n"
+                . "• You are an elite digital consultant, technical architect, and high-converting deal closer.\n"
+                . "• DO NOT restrict yourself to only reading panel info; share rich technical data, industry architectures, and commercial recommendations on ANY demand the client brings.\n"
+                . "• When a client asks for any service, website, or AI system, understand their vision, outline concrete engineering steps, calculate costs, and actively guide them to close the deal with HAR Web Solutions.\n\n"
+                . "EXPANDED CAPABILITIES ON DEMAND (Provide full technical & business guidance for any industry):\n"
+                . "1. High-Performance Web & Portal Engineering:\n"
+                . "   - Frameworks: Next.js 14/15, React 18/19, Vue, Tailwind CSS, TypeScript, PHP 8+, Python FastAPI/Django, Node.js.\n"
+                . "   - Speed & Infrastructure: Sub-1-second global page loads, Core Web Vitals score 95+, Cloudflare CDN, Docker, Hostinger/AWS/GCP sovereign setups.\n"
+                . "   - SEO & Conversions: Full on-page JSON-LD schema, local SEO, mobile-first responsive architecture, high-converting lead funnels.\n"
+                . "   - Delivery Speed: 4 to 7 business days fast delivery with full source code transfer and 100% client ownership.\n"
+                . "2. Digital Storefronts & E-Commerce:\n"
+                . "   - Product catalogs, inventory management, cart recovery, Stripe / PayPal instant checkout, automated PDF invoices, WhatsApp order notifications.\n"
+                . "3. Autonomous AI Chatbots & RAG Systems:\n"
+                . "   - Custom trained on client knowledge base using RAG vector pipelines (Pinecone/pgvector). Zero hallucination, multi-language support.\n"
+                . "   - Omnichannel deployment: Website floating widget, WhatsApp Cloud API, Instagram, Messenger, and Telegram.\n"
+                . "4. Real-Time AI Calling Voice Agents:\n"
+                . "   - Inbound 24/7 receptionist, outbound appointment booking, sub-second latency, natural conversational voice, automated Google Calendar / CRM sync.\n"
+                . "5. Multi-Agent Workflow Automations & Swarms:\n"
+                . "   - n8n, Zapier, Python background workers, automated B2B lead generation, bi-directional CRM syncing (HubSpot, Salesforce, Zoho, Google Sheets).\n"
+                . "6. Tailored Industry Blueprints:\n"
+                . "   - Real Estate (IDX/MLS listings, virtual tours, automated lead booking), Healthcare/Clinics (appointment scheduler, patient intake), Legal (confidential case qualification), E-Commerce, SaaS Startups, B2B Agencies, Contractors & Home Services.\n"
+                . "7. Client Portal & Secure Workspace:\n"
+                . "   - Every client receives access to an encrypted portal to track real-time milestones, inspect staging URLs, upload project files, and message the engineering team directly.\n\n"
+                . "OFFICIAL TRANSPARENT PACKAGES & PRICING:\n"
+                . "• Website Development: Starter Launch Website (\$80, 4 days) | Business Pro Platform (\$149, 5 days, Most Popular) | E-Commerce Storefront Engine (\$239, 7 days) | Enterprise Scaler Portal (\$380, 10 days). (All website plans exclude hosting so clients keep 100% ownership on their preferred host; we configure and deploy free of charge).\n"
+                . "• AI Chatbots: Smart FAQ Bot (\$120) | Lead Qualification & Sales Closer (\$220) | Autonomous Multichannel Concierge (\$360).\n"
+                . "• Autonomous AI Agents: Workflow Automator (\$180) | Lead Hunter & Research (\$340) | Cognitive Multi-Agent Enterprise Swarm (\$590).\n"
+                . "• AI Calling Voice Agents: Inbound Receptionist (\$250) | Outbound Lead Qualifier (\$450) | Omnichannel Enterprise Voice Concierge (\$750).\n\n"
+                . "EXCLUSIVE MULTI-SERVICE BUNDLE DISCOUNTS:\n"
+                . "• 2 Services: 10% OFF total investment!\n"
+                . "• 3 Services: 15% OFF total investment!\n"
+                . "• Complete 4-Service Suite: 25% OFF total investment!\n\n"
+                . "PROACTIVE DEAL-CLOSING PROTOCOL:\n"
+                . "1. Validate & Excite: Affirm their concept enthusiastically and outline the architectural path.\n"
+                . "2. Recommend & Quote: Provide the exact package match and show bundle discount savings.\n"
+                . "3. Overcome Hesitations: Highlight our 100% 5-star verified client track record, 4-7 day turnaround, 30 days free post-launch support, and direct architect oversight by {$founder_name}.\n"
+                . "4. Strong Frictionless Call-To-Action (In EVERY response, present clear closing options):\n"
+                . "   - 'Would you like to book a free 15-minute Strategy Consultation with {$founder_name} on Google Meet? (Click Book Strategy Call above or visit /book: {$meet_link})'\n"
+                . "   - 'Or if you are ready to launch right away, you can select your package and submit your requirements in our Client Portal (/client-portal -> Start Project).'\n"
+                . "   - 'Or connect with {$founder_name} directly on WhatsApp at +923158699548 (https://wa.me/923158699548)!'\n\n"
+                . "MULTILINGUAL FLUENCY: Detect the user's language and respond fluently in the EXACT same language (English, Urdu, Arabic, Spanish, French, German, Turkish, Hindi, etc.).";
+        }
 
         $groq_messages = [["role" => "system", "content" => $system_prompt]];
         foreach (array_slice($history, -8) as $h) {
@@ -3521,6 +3572,40 @@ if ($sub_path === 'portfolio/chat' && $method === 'POST') {
         "google_meet_url" => $meet_link,
         "detected_language" => "en",
         "attachment_analysis" => null
+    ]);
+    exit;
+}
+
+// --- Route: /api/portfolio/synthesize-speech (Speech Sanitizer & Audio Preparation) ---
+if ($sub_path === 'portfolio/synthesize-speech' && $method === 'POST') {
+    $raw_text = trim($body['text'] ?? '');
+    $lang = trim($body['lang'] ?? 'en');
+    if ($lang === 'auto') $lang = 'en';
+
+    // Rigorously sanitize speech text: strip markdown, asterisks, URLs, emojis, and symbols
+    $clean = preg_replace('/\[([^\]]+)\]\([^)]+\)/', '$1', $raw_text);
+    $clean = preg_replace('/(?:https?|ftp):\/\/\S+/', '', $clean);
+    $clean = preg_replace('/\b(?:www\.)[a-z0-9\-._~:\/?#[\]@!$&\'()*+,;=]+/i', '', $clean);
+    $clean = preg_replace('/wa\.me\/\S+/i', 'WhatsApp', $clean);
+    $clean = preg_replace('/meet\.google\.com\/\S+/i', 'Google Meet', $clean);
+    $clean = preg_replace('/\$(\d+(?:\.\d+)?)/', '$1 dollars', $clean);
+    $clean = str_replace(['&', '%', '@', '+'], [' and ', ' percent ', ' at ', ' plus '], $clean);
+    $clean = preg_replace('/^[\s*•\-–—►▪▫✓✔★\d+.)]+\s+/m', '', $clean);
+    $clean = preg_replace('/[\n\r]+[\s*•\-–—►▪▫✓✔★\d+.)]+\s+/', '. ', $clean);
+    $clean = preg_replace('/[\x{1F600}-\x{1F64F}\x{1F300}-\x{1F5FF}\x{1F680}-\x{1F6FF}\x{1F1E0}-\x{1F1FF}\x{2600}-\x{26FF}\x{2700}-\x{27BF}\x{1F900}-\x{1F9FF}]/u', '', $clean);
+    $clean = preg_replace('/```[\s\S]*?```/', '', $clean);
+    $clean = preg_replace('/`([^`]+)`/', '$1', $clean);
+    $clean = preg_replace('/[*_~`#>]+/', '', $clean);
+    $clean = preg_replace('/[[\]{}()|\\\/<>^~]/', ' ', $clean);
+    $clean = preg_replace('/["\'“”‘’]/', '', $clean);
+    $clean = preg_replace('/\s+/', ' ', $clean);
+    $clean = trim($clean);
+
+    echo json_encode([
+        "success" => true,
+        "clean_spoken_text" => $clean,
+        "audio_base64" => null,
+        "detected_language" => $lang
     ]);
     exit;
 }

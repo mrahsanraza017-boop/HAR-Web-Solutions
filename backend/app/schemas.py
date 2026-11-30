@@ -423,6 +423,7 @@ class PortfolioChatRequest(BaseModel):
     referral_code: Optional[str] = None  # e.g., wa_151
     conversation_history: Optional[List[Dict[str, Any]]] = None
     attachments: Optional[List[ChatAttachment]] = None
+    is_call: Optional[bool] = False
 
 class PortfolioChatResponse(BaseModel):
     success: bool

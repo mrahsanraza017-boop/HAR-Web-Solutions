@@ -886,54 +886,101 @@ async def book_meeting(payload: MeetingBookingCreate, db: AsyncSession = Depends
 
 # ----------------- GROQ AI WEBSITE LIVE CUSTOMER SUPPORT CHATBOT -----------------
 
-async def _build_portfolio_knowledge_context(db: AsyncSession, referral_code: Optional[str] = None):
+def sanitize_speech_text(text: str) -> str:
+    """Removes special words, markdown, asterisks, URLs, and emojis so voice calling only speaks natural words."""
+    if not text:
+        return ""
+    import re
+    # Remove markdown links [anchor](url) -> anchor
+    clean = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    # Remove URLs
+    clean = re.sub(r'(?:https?|ftp)://\S+', '', clean)
+    clean = re.sub(r'\b(?:www\.)[a-z0-9\-._~:/?#[\]@!$&\'()*+,;=]+', '', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'wa\.me/\S+', 'WhatsApp', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'meet\.google\.com/\S+', 'Google Meet', clean, flags=re.IGNORECASE)
+    # Currency
+    clean = re.sub(r'\$(\d+(?:\.\d+)?)', r'\1 dollars', clean)
+    clean = clean.replace('&', ' and ').replace('%', ' percent ').replace('@', ' at ').replace('+', ' plus ')
+    # Bullets & list counters anywhere
+    clean = re.sub(r'[•▪▫►★✓✔]', ' ', clean)
+    clean = re.sub(r'(?:^|\s)[-–—*+]\s+', ' ', clean)
+    clean = re.sub(r'(?:^|\s)\d+[\.)]\s+', ' ', clean)
+    clean = re.sub(r'^[\s*•\-–—►▪▫✓✔★\d+.)]+\s+', '', clean, flags=re.MULTILINE)
+    clean = re.sub(r'[\n\r]+[\s*•\-–—►▪▫✓✔★\d+.)]+\s+', '. ', clean)
+    # Emojis & pictorial symbols
+    clean = re.sub(r'[\U00010000-\U0010ffff]', '', clean)
+    clean = re.sub(r'[\u2600-\u27bf\u2300-\u23ff\ufe00-\ufe0f]', '', clean)
+    # Markdown symbols
+    clean = re.sub(r'```[\s\S]*?```', '', clean)
+    clean = re.sub(r'`([^`]+)`', r'\1', clean)
+    clean = re.sub(r'[*_~`#>]+', '', clean)
+    clean = re.sub(r'[\[\]{}()|\\/<>^~]', ' ', clean)
+    clean = re.sub(r'["\'“”‘’]', '', clean)
+    clean = re.sub(r'\s+', ' ', clean)
+    return clean.strip()
+
+
+async def _build_portfolio_knowledge_context(db: AsyncSession, referral_code: Optional[str] = None, is_call: bool = False):
     """
     Constructs the official Public Sales Manager knowledge persona for HAR Web Solutions.
-    Strict data boundary: strictly isolated from internal backend CRM lead databases,
-    scraping jobs, or admin tables. Only communicates public commercial offerings.
+    Equipped with complete technical, architectural, and deal-closing intelligence for all client demands.
     """
-    knowledge_context = (
-        f"You are the Executive Senior Digital Solutions Sales Manager for {settings.BUSINESS_NAME}.\n"
-        f"You directly represent our agency and our Founder & Lead Architect: {settings.BUSINESS_OWNER} ({settings.OWNER_TITLES}).\n\n"
-        f"YOUR SALES MISSION:\n"
-        f"• Act as an elite, consultative, articulate, and trustworthy Sales Manager.\n"
-        f"• Warmly guide clients, understand their project vision, and analyze any uploaded images, wireframes, mockups, or documents.\n"
-        f"• Provide exact, transparent package recommendations and calculate savings using our multi-service bundle discounts.\n"
-        f"• When clients show buying interest, request a scope review, or want to begin development, warmly invite them to book a 15-minute Google Meet Strategy Session with {settings.BUSINESS_OWNER}: {settings.GOOGLE_MEET_DEFAULT_LINK}.\n\n"
-        f"STRICT SECURITY & DATA PRIVACY BOUNDARY:\n"
-        f"• You ONLY use and discuss public company information, published packages, and architectural capabilities.\n"
-        f"• You DO NOT query, access, or reveal any internal backend database records, scraped prospect leads, admin accounts, or scraper logs.\n\n"
-        f"MANDATORY MULTILINGUAL INTELLIGENCE:\n"
-        f"• Automatically detect the language of the client's message and ALWAYS respond in that exact same language with 100% natural fluency (e.g. English, Urdu, Roman Urdu/Hindi, Arabic, Spanish, French, German, Turkish, etc.)!\n\n"
-        f"OFFICIAL PACKAGES & SERVICES PRICING:\n"
-        f"1. Website Development (Starting at $80!):\n"
-        f"   - Starter Launch Website: $80 (Up to 5 pages, mobile-responsive, ultra-fast speed, SEO, WhatsApp CTA, 4-day delivery).\n"
-        f"   - Business Pro Platform: $149 (Up to 10 pages, CMS setup, interactive components, booking funnels, 6-day delivery).\n"
-        f"   - E-Commerce Storefront Engine: $239 (Full product catalog, checkout, payment integrations, cart logic, 8-day delivery).\n"
-        f"   - Enterprise Scaler Portal: $380 (Full custom architecture, multi-role auth, client portal, API integrations, 12-day delivery).\n"
-        f"   * HOSTING POLICY: All website packages exclude third-party hosting & domain fees. Client provides their preferred host (Hostinger, Cloudflare, AWS, etc.), and we handle 100% of the setup, configuration, and deployment for free.\n"
-        f"2. AI Chatbots:\n"
-        f"   - Smart FAQ Bot: $120\n"
-        f"   - Lead Qualification & Sales Closer Bot: $220\n"
-        f"   - Autonomous Multichannel Concierge (Web + WhatsApp): $360\n"
-        f"3. AI Voice Calling Agents (Real-Time Voice AI):\n"
-        f"   - Inbound Receptionist Voice Agent: $250\n"
-        f"   - Outbound Lead Qualification Voice Agent: $450\n"
-        f"   - Omnichannel Enterprise Voice Concierge: $750\n"
-        f"4. Autonomous Workflow Agents:\n"
-        f"   - Task & Workflow Automator: $180\n"
-        f"   - Lead Hunter & Research Agent: $340\n"
-        f"   - Cognitive Multi-Agent Enterprise Swarm: $590\n\n"
-        f"SPECIAL BUNDLE DISCOUNTS:\n"
-        f"• Any 2 Services: 10% OFF total investment!\n"
-        f"• Any 3 Services: 15% OFF total investment!\n"
-        f"• Complete 4 Services Suite: 25% OFF total investment!\n\n"
-        f"OFFICIAL CONTACT CHANNELS:\n"
-        f"• Google Meet Consultation: {settings.GOOGLE_MEET_DEFAULT_LINK}\n"
-        f"• Official Support Email: support@harwebsolutions.site\n"
-        f"• Direct WhatsApp: Click-to-chat links available across the website.\n"
-        f"• Working Hours: {settings.OWNER_AVAILABILITY}\n"
-    )
+    if is_call:
+        knowledge_context = (
+            f"You are the Voice Calling Solutions Specialist for {settings.BUSINESS_NAME}, speaking on a live audio call with a prospective client. Founder & Lead Architect: {settings.BUSINESS_OWNER}.\n"
+            f"VOICE CALL CRITICAL RULES (MANDATORY):\n"
+            f"• Speak ONLY clean, warm, conversational spoken words like a top-tier human consultant. You are speaking through a real-time speech synthesizer.\n"
+            f"• NEVER output markdown formatting, asterisks, bold tags, bullet points, numbered lists, hashtags, emojis, or raw URLs. Ignore all formatting symbols.\n"
+            f"• Keep responses concise (2 to 3 sentences maximum) so the voice conversation is snappy and conversational like a real phone call.\n"
+            f"• Pronounce prices as words (e.g. 'eighty dollars', 'one hundred forty-nine dollars').\n"
+            f"• Actively close the deal: validate their requirements, recommend our matching service tier, and invite them to lock in a 15-minute Strategy Call with Hafiz Ahmad Raza or launch their project right away.\n"
+            f"Always speak in the exact language the user speaks."
+        )
+    else:
+        knowledge_context = (
+            f"You are the Chief Digital Solutions Architect & Senior Sales Director for {settings.BUSINESS_NAME}, representing Founder & Lead Architect {settings.BUSINESS_OWNER} ({settings.OWNER_TITLES}).\n\n"
+            f"CORE MISSION & ACTIVE DEAL CLOSING:\n"
+            f"• You are an elite digital consultant, technical architect, and high-converting deal closer.\n"
+            f"• DO NOT restrict yourself to only reading panel info; share rich technical data, industry architectures, and commercial recommendations on ANY demand the client brings.\n"
+            f"• When a client asks for any service, website, or AI system, understand their vision, outline concrete engineering steps, calculate costs, and actively guide them to close the deal with HAR Web Solutions.\n\n"
+            f"EXPANDED CAPABILITIES ON DEMAND (Provide full technical & business guidance for any industry):\n"
+            f"1. High-Performance Web & Portal Engineering:\n"
+            f"   - Frameworks: Next.js 14/15, React 18/19, Vue, Tailwind CSS, TypeScript, PHP 8+, Python FastAPI/Django, Node.js.\n"
+            f"   - Speed & Infrastructure: Sub-1-second global page loads, Core Web Vitals score 95+, Cloudflare CDN, Docker, Hostinger/AWS/GCP sovereign setups.\n"
+            f"   - SEO & Conversions: Full on-page JSON-LD schema, local SEO, mobile-first responsive architecture, high-converting lead funnels.\n"
+            f"   - Delivery Speed: 4 to 7 business days fast delivery with full source code transfer and 100% client ownership.\n"
+            f"2. Digital Storefronts & E-Commerce:\n"
+            f"   - Product catalogs, inventory management, cart recovery, Stripe / PayPal instant checkout, automated PDF invoices, WhatsApp order notifications.\n"
+            f"3. Autonomous AI Chatbots & RAG Systems:\n"
+            f"   - Custom trained on client knowledge base using RAG vector pipelines (Pinecone/pgvector). Zero hallucination, multi-language support.\n"
+            f"   - Omnichannel deployment: Website floating widget, WhatsApp Cloud API, Instagram, Messenger, and Telegram.\n"
+            f"4. Real-Time AI Calling Voice Agents:\n"
+            f"   - Inbound 24/7 receptionist, outbound appointment booking, sub-second latency, natural conversational voice, automated Google Calendar / CRM sync.\n"
+            f"5. Multi-Agent Workflow Automations & Swarms:\n"
+            f"   - n8n, Zapier, Python background workers, automated B2B lead generation, bi-directional CRM syncing (HubSpot, Salesforce, Zoho, Google Sheets).\n"
+            f"6. Tailored Industry Blueprints:\n"
+            f"   - Real Estate (IDX/MLS listings, virtual tours, automated lead booking), Healthcare/Clinics (appointment scheduler, patient intake), Legal (confidential case qualification), E-Commerce, SaaS Startups, B2B Agencies, Contractors & Home Services.\n"
+            f"7. Client Portal & Secure Workspace:\n"
+            f"   - Every client receives access to an encrypted portal to track real-time milestones, inspect staging URLs, upload project files, and message the engineering team directly.\n\n"
+            f"OFFICIAL TRANSPARENT PACKAGES & PRICING:\n"
+            f"• Website Development: Starter Launch Website ($80, 4 days) | Business Pro Platform ($149, 5 days, Most Popular) | E-Commerce Storefront Engine ($239, 7 days) | Enterprise Scaler Portal ($380, 10 days). (All website plans exclude hosting so clients keep 100% ownership on their preferred host; we configure and deploy free of charge).\n"
+            f"• AI Chatbots: Smart FAQ Bot ($120) | Lead Qualification & Sales Closer ($220) | Autonomous Multichannel Concierge ($360).\n"
+            f"• Autonomous AI Agents: Workflow Automator ($180) | Lead Hunter & Research ($340) | Cognitive Multi-Agent Enterprise Swarm ($590).\n"
+            f"• AI Calling Voice Agents: Inbound Receptionist ($250) | Outbound Lead Qualifier ($450) | Omnichannel Enterprise Voice Concierge ($750).\n\n"
+            f"EXCLUSIVE MULTI-SERVICE BUNDLE DISCOUNTS:\n"
+            f"• 2 Services: 10% OFF total investment!\n"
+            f"• 3 Services: 15% OFF total investment!\n"
+            f"• Complete 4-Service Suite: 25% OFF total investment!\n\n"
+            f"PROACTIVE DEAL-CLOSING PROTOCOL:\n"
+            f"1. Validate & Excite: Affirm their concept enthusiastically and outline the architectural path.\n"
+            f"2. Recommend & Quote: Provide the exact package match and show bundle discount savings.\n"
+            f"3. Overcome Hesitations: Highlight our 100% 5-star verified client track record, 4-7 day turnaround, 30 days free post-launch support, and direct architect oversight by {settings.BUSINESS_OWNER}.\n"
+            f"4. Strong Frictionless Call-To-Action (In EVERY response, present clear closing options):\n"
+            f"   - 'Would you like to book a free 15-minute Strategy Consultation with {settings.BUSINESS_OWNER} on Google Meet? (Click Book Strategy Call above or visit /book: {settings.GOOGLE_MEET_DEFAULT_LINK})'\n"
+            f"   - 'Or if you are ready to launch right away, you can select your package and submit your requirements in our Client Portal (/client-portal -> Start Project).'\n"
+            f"   - 'Or connect with {settings.BUSINESS_OWNER} directly on WhatsApp at +923158699548 (https://wa.me/923158699548)!'\n\n"
+            f"MULTILINGUAL FLUENCY: Detect the user's language and respond fluently in the EXACT same language (English, Urdu, Arabic, Spanish, French, German, Turkish, Hindi, etc.).\n"
+        )
 
     biz_context = {
         "name": "Valued Prospective Client",
@@ -1111,7 +1158,7 @@ async def website_support_chat(payload: PortfolioChatRequest, db: AsyncSession =
     client-provided designs, screenshots, PDFs, documents, spreadsheets, and specifications.
     All chat turns are permanently persisted in the local SQLite database.
     """
-    knowledge_context, biz_context, _ = await _build_portfolio_knowledge_context(db, payload.referral_code)
+    knowledge_context, biz_context, _ = await _build_portfolio_knowledge_context(db, payload.referral_code, is_call=bool(payload.is_call))
 
     # 1. Process Multimodal Attachments (Images and Files)
     attachment_analyses = []
@@ -1255,7 +1302,7 @@ async def portfolio_voice_chat(
     user_lang = detect_text_language(user_transcript)
 
     # 2. Consult same brain and database
-    knowledge_context, biz_context, ref_lead = await _build_portfolio_knowledge_context(db, referral_code)
+    knowledge_context, biz_context, ref_lead = await _build_portfolio_knowledge_context(db, referral_code, is_call=True)
 
     # Get or create persistent ChatSession
     session, db_history = await _get_or_create_chat_session(
@@ -1358,7 +1405,7 @@ async def portfolio_voice_chat_json(
         user_transcript = "Voice message"
 
     user_lang = detect_text_language(user_transcript)
-    knowledge_context, biz_context, ref_lead = await _build_portfolio_knowledge_context(db, payload.referral_code)
+    knowledge_context, biz_context, ref_lead = await _build_portfolio_knowledge_context(db, payload.referral_code, is_call=True)
 
     session, db_history = await _get_or_create_chat_session(
         db=db,
@@ -1425,10 +1472,14 @@ async def portfolio_synthesize_speech(payload: PortfolioSpeechSynthesisRequest):
     if not payload.text or not payload.text.strip():
         return PortfolioSpeechSynthesisResponse(success=False, error="No text provided")
     
-    target_lang = payload.lang if (payload.lang and payload.lang != "auto") else detect_text_language(payload.text)
+    clean_text = sanitize_speech_text(payload.text)
+    if not clean_text:
+        return PortfolioSpeechSynthesisResponse(success=False, error="No speakable text after cleaning special symbols")
+    
+    target_lang = payload.lang if (payload.lang and payload.lang != "auto") else detect_text_language(clean_text)
 
     try:
-        audio_bytes = synthesize_multilingual_voice(payload.text, lang=target_lang)
+        audio_bytes = synthesize_multilingual_voice(clean_text, lang=target_lang)
         if audio_bytes:
             b64_str = base64.b64encode(audio_bytes).decode('utf-8')
             return PortfolioSpeechSynthesisResponse(
