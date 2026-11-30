@@ -176,7 +176,21 @@ function sync_data_vault(PDO $db, string $persistent_dir) {
             }
         } catch (Exception $e) {}
 
-        // 5. Google Drive Unified Cloud Vault (Comprehensive snapshot)
+        // 5. Vault: system_configs & API keys (All APIs, SMTP, AI agent configs, business identity)
+        $configs_list = [];
+        try {
+            $stmt_s = $db->query("SELECT config_key, config_value, updated_at FROM system_configs ORDER BY config_key ASC");
+            if ($stmt_s) {
+                $configs_list = $stmt_s->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                if (!empty($configs_list)) {
+                    $cfg_json = json_encode($configs_list, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                    // Write full configurations to persistent storage (outside git, completely safe)
+                    @file_put_contents($vault_dir . '/system_configs_vault.json', $cfg_json);
+                }
+            }
+        } catch (Exception $e) {}
+
+        // 6. Google Drive Unified Cloud Vault (Comprehensive snapshot in persistent storage)
         $cloud_vault = [
             "provider" => "Google Drive",
             "connected" => true,
@@ -189,18 +203,26 @@ function sync_data_vault(PDO $db, string $persistent_dir) {
                 "accounts_count" => count($accounts),
                 "projects_count" => count($projects),
                 "meetings_count" => count($meetings),
+                "configs_count" => count($configs_list),
                 "invoices_count" => count($invoices)
             ],
             "customer_accounts" => $accounts,
             "client_projects" => $projects,
             "meeting_bookings" => $meetings,
+            "system_configs" => $configs_list,
             "invoices" => $invoices
         ];
         $cloud_json = json_encode($cloud_vault, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         @file_put_contents($vault_dir . '/google_drive_cloud_vault.json', $cloud_json);
-        @file_put_contents($repo_vault . '/google_drive_cloud_vault.json', $cloud_json);
 
-        // 6. SQLite binary backup snapshots
+        // Git-safe seed snapshot (excluding secrets to respect Git Push Protection)
+        $safe_vault = $cloud_vault;
+        unset($safe_vault['system_configs']);
+        $safe_vault['stats']['configs_count'] = 0;
+        $safe_json = json_encode($safe_vault, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        @file_put_contents($repo_vault . '/google_drive_cloud_vault.json', $safe_json);
+
+        // 7. SQLite binary backup snapshots
         $source_db = $persistent_dir . '/leads.db';
         if (file_exists($source_db) && filesize($source_db) > 0) {
             @copy($source_db, $persistent_dir . '/backups/leads_snapshot_latest.db');
@@ -437,6 +459,57 @@ function auto_rehydrate_vault_if_needed(PDO $db, string $persistent_dir) {
                         ':status' => $mb['status'] ?? 'CONFIRMED',
                         ':notes' => $mb['notes'] ?? null,
                         ':created_at' => $mb['created_at'] ?? date('Y-m-d H:i:s')
+                    ]);
+                }
+            }
+        }
+
+        // --- 4. Rehydrate & Merge System Configs & API Keys ---
+        $cfg_sources = [
+            $persistent_dir . '/vault/google_drive_cloud_vault.json',
+            __DIR__ . '/vault/google_drive_cloud_vault.json',
+            $persistent_dir . '/vault/system_configs_vault.json',
+            __DIR__ . '/vault/seed_settings.json'
+        ];
+        $vault_configs = [];
+        foreach ($cfg_sources as $src) {
+            if (file_exists($src) && filesize($src) > 5) {
+                $raw = @file_get_contents($src);
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    $list = isset($decoded['system_configs']) && is_array($decoded['system_configs'])
+                        ? $decoded['system_configs']
+                        : $decoded;
+                    if (is_array($list)) {
+                        foreach ($list as $c) {
+                            if (!empty($c['config_key']) && isset($c['config_value'])) {
+                                $k = trim($c['config_key']);
+                                if (!isset($vault_configs[$k]) || ($vault_configs[$k] === '' && $c['config_value'] !== '')) {
+                                    $vault_configs[$k] = $c['config_value'];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!empty($vault_configs)) {
+            global $db_driver;
+            $check_c = $db->prepare("SELECT config_value FROM system_configs WHERE config_key = :k LIMIT 1");
+            $upsert_c = ($db_driver === 'mysql') 
+                ? $db->prepare("INSERT INTO system_configs (config_key, config_value, updated_at) VALUES (:k, :v, :now) ON DUPLICATE KEY UPDATE config_value = CASE WHEN config_value IS NULL OR config_value = '' THEN VALUES(config_value) ELSE config_value END, updated_at = VALUES(updated_at)")
+                : $db->prepare("INSERT INTO system_configs (config_key, config_value, updated_at) VALUES (:k, :v, :now) ON CONFLICT(config_key) DO UPDATE SET config_value = CASE WHEN config_value IS NULL OR config_value = '' THEN excluded.config_value ELSE config_value END, updated_at = excluded.updated_at");
+
+            foreach ($vault_configs as $k => $v) {
+                if ($v === null || $v === '') continue;
+                $check_c->execute([':k' => $k]);
+                $curr = $check_c->fetchColumn();
+                if ($curr === false || $curr === null || $curr === '') {
+                    $upsert_c->execute([
+                        ':k' => $k,
+                        ':v' => $v,
+                        ':now' => date('Y-m-d H:i:s')
                     ]);
                 }
             }
@@ -1457,9 +1530,11 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
             }
         }
 
+        sync_data_vault($db, $persistent_dir);
+
         echo json_encode([
             "status" => "updated",
-            "message" => "Settings updated and saved permanently to SQLite database.",
+            "message" => "Settings updated and saved permanently to Hostinger MySQL and cloud vault.",
             "ai_chatbot_connected" => get_active_ai_api_key($db) !== ''
         ]);
     } catch (Exception $e) {
@@ -1600,6 +1675,7 @@ if (($sub_path === 'settings/test-groq' || $sub_path === 'settings/test-whatsapp
         set_sys_config($db, 'groq_api_key', $key);
         set_sys_config($db, 'whatsapp_ai_agent_api_key', $key);
         set_sys_config($db, 'groq_model', $model);
+        sync_data_vault($db, $persistent_dir);
         echo json_encode([
             "success" => true,
             "message" => "Groq AI Agent connected successfully! Active and ready for live workflows.",
@@ -1761,6 +1837,8 @@ if (($sub_path === 'personal-ai/providers/config' || $sub_path === 'personal-ai/
     if (!empty($body['groq_api_key'])) set_sys_config($db, 'groq_api_key', $body['groq_api_key']);
     if (!empty($body['gemini_api_key'])) set_sys_config($db, 'gemini_api_key', $body['gemini_api_key']);
     if (!empty($body['groq_model'])) set_sys_config($db, 'groq_model', $body['groq_model']);
+
+    sync_data_vault($db, $persistent_dir);
 
     echo json_encode([
         "success" => true,

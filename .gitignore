@@ -13,6 +13,9 @@ whatsapp-agent/.env
 whatsapp-agent/.env.*
 !whatsapp-agent/.env.example
 *.env
+persistent_data/
+api/vault/seed_settings.json
+api/vault/system_configs_vault.json
 
 # SQLite Databases & Storage
 *.db
