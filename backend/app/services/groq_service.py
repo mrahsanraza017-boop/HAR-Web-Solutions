@@ -203,36 +203,42 @@ async def generate_groq_whatsapp_reply(
     target_model = normalize_groq_model(model)
     persona = custom_persona or settings.WHATSAPP_CHATBOT_PERSONA or DEFAULT_AGENCY_PERSONA
 
-    # Build rich business context
-    biz_name = business_info.get("name") or "Local Business"
-    city = business_info.get("city") or "your area"
-    niche = business_info.get("category_name") or "Local Trade"
-    country = business_info.get("country_name") or ""
-    rating = business_info.get("rating", 0.0)
-    reviews = business_info.get("review_count", 0)
-    opp_summary = business_info.get("opportunity_summary") or ""
+    if business_info.get("is_public_widget"):
+        context_prompt = persona
+    else:
+        # Build rich business context
+        biz_name = business_info.get("name") or "Local Business"
+        city = business_info.get("city") or "your area"
+        niche = business_info.get("category_name") or "Local Trade"
+        country = business_info.get("country_name") or ""
+        rating = business_info.get("rating", 0.0)
+        reviews = business_info.get("review_count", 0)
+        opp_summary = business_info.get("opportunity_summary") or ""
 
-    context_prompt = (
-        f"{persona}\n\n"
-        f"--- TARGET PROSPECT CONTEXT ---\n"
-        f"• Business Name: {biz_name}\n"
-        f"• Category / Niche: {niche}\n"
-        f"• Location: {city}, {country}\n"
-        f"• Google Rating: {rating}★ ({reviews} reviews)\n"
-        f"• Current Website Status: NO OFFICIAL WEBSITE FOUND on Google Maps\n"
-        f"• Strategic Website Opportunity: {opp_summary or 'Needs a professional online hub to capture high-value customer inquiries and showcase services'}\n\n"
-        f"You are responding to the business owner on WhatsApp. Craft a direct, conversational, natural response that moves them toward agreeing to see a free website preview mockup or booking a quick chat."
-    )
+        context_prompt = (
+            f"{persona}\n\n"
+            f"--- TARGET PROSPECT CONTEXT ---\n"
+            f"• Business Name: {biz_name}\n"
+            f"• Category / Niche: {niche}\n"
+            f"• Location: {city}, {country}\n"
+            f"• Google Rating: {rating}★ ({reviews} reviews)\n"
+            f"• Current Website Status: NO OFFICIAL WEBSITE FOUND on Google Maps\n"
+            f"• Strategic Website Opportunity: {opp_summary or 'Needs a professional online hub to capture high-value customer inquiries and showcase services'}\n\n"
+            f"You are responding to the business owner on WhatsApp. Craft a direct, conversational, natural response that moves them toward agreeing to see a free website preview mockup or booking a quick chat."
+        )
 
     messages = [{"role": "system", "content": context_prompt}]
 
     # Append recent conversation history
     if conversation_history:
-        for entry in conversation_history[-6:]:
+        for entry in conversation_history[-8:]:
             role = entry.get("role") or ("assistant" if entry.get("sender") == "agent" else "user")
             content = entry.get("content") or entry.get("text") or ""
             if content:
                 messages.append({"role": role, "content": content})
+
+    if business_info.get("extra_system_reminder"):
+        messages.append({"role": "system", "content": str(business_info["extra_system_reminder"])})
 
     # Append latest incoming message
     messages.append({"role": "user", "content": incoming_message})
@@ -267,6 +273,8 @@ async def generate_groq_whatsapp_reply(
                 if resp.status_code == 200:
                     data = resp.json()
                     return True, data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                if business_info.get("is_public_widget"):
+                    return True, build_multilingual_grounded_reply(incoming_message)
                 return False, f"OpenAI Error {resp.status_code}: {resp.text[:200]}"
 
         elif provider == "openrouter":
@@ -284,6 +292,8 @@ async def generate_groq_whatsapp_reply(
                 if resp.status_code == 200:
                     data = resp.json()
                     return True, data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                if business_info.get("is_public_widget"):
+                    return True, build_multilingual_grounded_reply(incoming_message)
                 return False, f"OpenRouter Error {resp.status_code}: {resp.text[:200]}"
 
         # Default Groq provider
