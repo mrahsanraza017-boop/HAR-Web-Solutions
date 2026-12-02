@@ -930,63 +930,83 @@ export default function FloatingChatWidget({ onBookMeeting }) {
   ];
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 select-none">
+    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 select-none">
       
       {/* Floating Toggle Bubble */}
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="group relative flex items-center gap-3 p-3.5 pr-4 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-black shadow-2xl shadow-orange-500/30 hover:scale-105 transition-all duration-300 cursor-pointer"
+          className="group relative flex items-center gap-2.5 sm:gap-3 px-4 py-3 sm:p-3.5 sm:pr-5 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-black shadow-[0_12px_35px_-6px_rgba(249,115,22,0.55)] ring-2 ring-amber-300/40 hover:ring-amber-200/70 hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
+          aria-label="Open Live AI Support"
         >
-          <span className="relative flex h-3 w-3">
+          <span className="absolute -inset-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 opacity-25 blur-md group-hover:opacity-45 transition-opacity pointer-events-none" />
+          <span className="relative flex h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75" />
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-slate-950" />
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 sm:h-3 sm:w-3 bg-slate-950" />
           </span>
-          <MessageSquare className="w-5 h-5 fill-slate-950" />
-          <span className="text-xs tracking-tight">
+          <MessageSquare className="relative w-[18px] h-[18px] sm:w-5 sm:h-5 fill-slate-950 shrink-0" />
+          <span className="relative text-xs sm:text-[13px] tracking-tight whitespace-nowrap">
             {referredBizName ? `Chat with ${referredBizName}` : 'Live AI Support'}
           </span>
         </button>
       )}
 
-      {/* Floating Chat Dialogue Window */}
+      {/* Mobile Dimmed Glass Backdrop when Chat Window is Open */}
       {isOpen && (
-        <div className="w-[360px] sm:w-[420px] h-[580px] bg-slate-950 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden backdrop-blur-2xl transition-all">
+        <div
+          onClick={() => {
+            if (!isCallActive) setIsOpen(false);
+          }}
+          className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm sm:hidden z-40"
+        />
+      )}
+
+      {/* Floating Chat Dialogue Window (Native-feel Full Sheet on Mobile, Floating Card on Desktop) */}
+      {isOpen && (
+        <div className="fixed inset-x-2.5 bottom-2.5 top-3 sm:inset-auto sm:bottom-6 sm:right-6 z-50 w-auto sm:w-[420px] h-[calc(100dvh-22px)] sm:h-[620px] sm:max-h-[calc(100vh-48px)] bg-slate-950/95 border border-amber-500/25 rounded-[26px] sm:rounded-3xl shadow-[0_24px_80px_-12px_rgba(249,115,22,0.32)] flex flex-col overflow-hidden backdrop-blur-2xl transition-all duration-300">
           
+          {/* Luxury Gradient Top Accent Bar */}
+          <div className="h-[2.5px] w-full bg-gradient-to-r from-amber-400 via-orange-500 to-cyan-400 shrink-0" />
+
           {/* Header */}
-          <div className="p-3 bg-gradient-to-r from-slate-900 to-slate-950 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-2xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400">
-                <Bot className="w-4 h-4 text-orange-400" />
+          <div className="px-3.5 py-3 bg-gradient-to-r from-slate-900/95 via-slate-900/90 to-slate-950/95 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400/20 via-orange-500/20 to-amber-500/10 border border-orange-500/40 flex items-center justify-center text-orange-400 shadow-inner shrink-0">
+                <Bot className="w-[18px] h-[18px] text-orange-400" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-950 animate-pulse" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h4 className="text-xs font-bold text-white">HAR Solutions AI</h4>
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <h4 className="text-[13px] sm:text-xs font-extrabold text-white tracking-tight truncate">
+                    HAR Solutions AI
+                  </h4>
+                  <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-bold text-emerald-300 shrink-0">
+                    24/7
+                  </span>
                 </div>
-                <p className="text-[9.5px] text-slate-400 font-mono">
-                  Multilingual AI • Chat • Voice • Call
+                <p className="text-[10px] text-slate-400 font-medium truncate">
+                  Chat • Voice • Live AI Call
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 relative">
+            <div className="flex items-center gap-1.5 relative shrink-0">
               {/* Language Switcher Button */}
               <div className="relative">
                 <button
                   onClick={() => setIsLangMenuOpen(!isLangMenuOpen)}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-[10px] text-slate-200 transition-colors cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 text-[11px] text-slate-200 transition-colors cursor-pointer min-h-[34px]"
                   title="Select Language / زبان منتخب کریں / اختر اللغة"
                 >
-                  <span>{currentLangObj.flag}</span>
-                  <span className="hidden sm:inline font-mono">{currentLangObj.code.toUpperCase()}</span>
+                  <span className="text-sm leading-none">{currentLangObj.flag}</span>
+                  <span className="font-mono text-[10px] font-bold">{currentLangObj.code.toUpperCase()}</span>
                   <ChevronDown className="w-3 h-3 text-slate-400" />
                 </button>
 
                 {/* Language Dropdown Menu */}
                 {isLangMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-44 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 p-1.5 text-xs max-h-56 overflow-y-auto">
-                    <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                  <div className="absolute right-0 top-full mt-1.5 w-48 bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-2xl shadow-2xl z-50 p-1.5 text-xs max-h-60 overflow-y-auto">
+                    <div className="px-2.5 py-1.5 text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">
                       Select Spoken Language
                     </div>
                     {SUPPORTED_LANGUAGES.map((lang) => (
@@ -996,14 +1016,14 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                           setSelectedLang(lang.code);
                           setIsLangMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
                           selectedLang === lang.code 
                             ? 'bg-orange-500/20 text-orange-300 font-bold' 
                             : 'text-slate-300 hover:bg-slate-800'
                         }`}
                       >
-                        <span>{lang.flag}</span>
-                        <span className="text-[11px] truncate">{lang.label}</span>
+                        <span className="text-sm">{lang.flag}</span>
+                        <span className="text-xs truncate">{lang.label}</span>
                       </button>
                     ))}
                   </div>
@@ -1014,7 +1034,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
               {!isCallActive ? (
                 <button
                   onClick={startLiveCall}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-500/40 text-emerald-300 hover:text-white hover:border-emerald-400 text-[10.5px] font-bold shadow-sm transition-all cursor-pointer group"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-500/45 text-emerald-300 hover:text-white hover:border-emerald-400 text-[11px] font-bold shadow-sm transition-all cursor-pointer group min-h-[34px]"
                   title="Start Live Multilingual AI Voice Call"
                 >
                   <PhoneCall className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform animate-pulse" />
@@ -1023,7 +1043,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
               ) : (
                 <button
                   onClick={endLiveCall}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 hover:text-white text-[10.5px] font-bold cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/25 border border-rose-500/50 text-rose-200 hover:text-white text-[11px] font-bold cursor-pointer min-h-[34px]"
                 >
                   <PhoneOff className="w-3.5 h-3.5 text-rose-400" />
                   <span>End</span>
@@ -1035,7 +1055,8 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                   if (isCallActive) endLiveCall();
                   setIsOpen(false);
                 }}
-                className="p-1 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Close chat widget"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1046,60 +1067,60 @@ export default function FloatingChatWidget({ onBookMeeting }) {
           {/* VIEW A: LIVE CALL OVERLAY MODE (MULTILINGUAL) */}
           {/* ============================================================== */}
           {isCallActive ? (
-            <div className="flex-1 flex flex-col justify-between p-5 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white relative overflow-hidden">
+            <div className="flex-1 flex flex-col justify-between p-4 sm:p-5 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white relative overflow-y-auto">
               
               {/* Background ambient glow rings */}
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-orange-500/12 rounded-full blur-3xl pointer-events-none" />
 
               {/* Top Call Info */}
-              <div className="flex items-center justify-between z-10">
+              <div className="flex items-center justify-between gap-2 z-10">
                 <div className="flex items-center gap-2">
-                  <span className="relative flex h-2.5 w-2.5">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
                   </span>
                   <span className="text-xs font-semibold text-emerald-300 tracking-wide">
                     {callState === 'listening' && '🎤 Listening to you...'}
-                    {callState === 'thinking' && '⚡ Translating & thinking...'}
+                    {callState === 'thinking' && '⚡ Thinking...'}
                     {callState === 'speaking' && '🔊 AI Speaking...'}
                     {callState === 'connected' && 'Live Call Connected'}
                   </span>
                 </div>
                 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded-full border border-slate-700 text-slate-300">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] bg-slate-800/90 px-2 py-0.5 rounded-full border border-slate-700 text-slate-200">
                     {currentLangObj.flag} {currentLangObj.code.toUpperCase()}
                   </span>
-                  <div className="px-2.5 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] font-mono text-slate-300">
+                  <div className="px-2.5 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-[11px] font-mono text-slate-200">
                     {formatTimer(callDuration)}
                   </div>
                 </div>
               </div>
 
               {/* Central Holographic Voice Orb Visualizer */}
-              <div className="flex flex-col items-center justify-center my-auto z-10">
+              <div className="flex flex-col items-center justify-center my-auto py-4 z-10">
                 <div className="relative flex items-center justify-center">
                   
                   {/* Expanding acoustic ripple rings */}
-                  <div className={`absolute w-36 h-36 rounded-full border border-orange-500/30 transition-all duration-700 ${
+                  <div className={`absolute w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-orange-500/35 transition-all duration-700 ${
                     callState === 'speaking' ? 'scale-125 opacity-80 animate-ping' : 'scale-100 opacity-20'
                   }`} />
-                  <div className={`absolute w-48 h-48 rounded-full border border-amber-400/20 transition-all duration-1000 ${
+                  <div className={`absolute w-44 h-44 sm:w-48 sm:h-48 rounded-full border border-amber-400/20 transition-all duration-1000 ${
                     callState === 'listening' ? 'scale-110 opacity-70 animate-pulse' : 'scale-95 opacity-10'
                   }`} />
 
                   {/* Core Glowing Orb */}
-                  <div className={`w-28 h-28 rounded-full flex flex-col items-center justify-center shadow-2xl transition-all duration-500 ${
+                  <div className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex flex-col items-center justify-center shadow-2xl transition-all duration-500 ${
                     callState === 'speaking' 
                       ? 'bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-500 shadow-orange-500/50 scale-105' 
                       : callState === 'listening'
                       ? 'bg-gradient-to-tr from-cyan-600 via-teal-500 to-emerald-500 shadow-teal-500/40 scale-100'
                       : 'bg-gradient-to-tr from-slate-800 to-slate-700 shadow-slate-900 scale-95'
                   }`}>
-                    {callState === 'speaking' && <Volume2 className="w-10 h-10 text-slate-950 animate-bounce" />}
-                    {callState === 'listening' && <Mic className="w-10 h-10 text-slate-950 animate-pulse" />}
-                    {callState === 'thinking' && <Zap className="w-10 h-10 text-slate-950 animate-spin" />}
-                    {callState === 'connected' && <Bot className="w-10 h-10 text-slate-950" />}
+                    {callState === 'speaking' && <Volume2 className="w-9 h-9 sm:w-10 sm:h-10 text-slate-950 animate-bounce" />}
+                    {callState === 'listening' && <Mic className="w-9 h-9 sm:w-10 sm:h-10 text-slate-950 animate-pulse" />}
+                    {callState === 'thinking' && <Zap className="w-9 h-9 sm:w-10 sm:h-10 text-slate-950 animate-spin" />}
+                    {callState === 'connected' && <Bot className="w-9 h-9 sm:w-10 sm:h-10 text-slate-950" />}
                   </div>
                 </div>
 
@@ -1121,24 +1142,24 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                 </div>
 
                 {/* Subtitle Dialogue Box */}
-                <div className="w-full mt-4 p-3 rounded-2xl bg-slate-900/80 border border-slate-800/80 text-center max-h-24 overflow-y-auto backdrop-blur-md">
+                <div className="w-full mt-4 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-center max-h-28 overflow-y-auto backdrop-blur-md">
                   {callState === 'listening' && (
-                    <p className="text-[11.5px] text-cyan-200 italic">
+                    <p className="text-[12.5px] sm:text-xs text-cyan-200 italic">
                       {liveUserTranscript ? `"${liveUserTranscript}"` : "Listening... Speak naturally in your native language."}
                     </p>
                   )}
                   {callState === 'thinking' && (
-                    <p className="text-[11.5px] text-amber-300">
+                    <p className="text-[12.5px] sm:text-xs text-amber-300">
                       Processing response in your language with HAR AI...
                     </p>
                   )}
                   {callState === 'speaking' && (
-                    <p className="text-[11.5px] text-slate-200 leading-relaxed font-medium">
+                    <p className="text-[12.5px] sm:text-xs text-slate-100 leading-relaxed font-medium">
                       "{liveAiTranscript}"
                     </p>
                   )}
                   {callState === 'connected' && (
-                    <p className="text-[11.5px] text-slate-400">
+                    <p className="text-[12.5px] sm:text-xs text-slate-300">
                       Live Call active. Speak in English, اردو, العربية, Español, or any language.
                     </p>
                   )}
@@ -1146,14 +1167,14 @@ export default function FloatingChatWidget({ onBookMeeting }) {
               </div>
 
               {/* Bottom Call Controls */}
-              <div className="flex items-center justify-center gap-5 pt-3 z-10">
+              <div className="flex items-center justify-center gap-6 pt-2 pb-1 z-10">
                 {/* Mute Mic */}
                 <button
                   onClick={toggleMicMute}
-                  className={`p-3.5 rounded-full border transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-full border transition-all cursor-pointer active:scale-95 ${
                     isMicMuted 
                       ? 'bg-rose-500/20 border-rose-500 text-rose-400' 
-                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:text-white'
+                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:text-white'
                   }`}
                   title={isMicMuted ? "Unmute Microphone" : "Mute Microphone"}
                 >
@@ -1172,10 +1193,10 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                 {/* Speaker Toggle */}
                 <button
                   onClick={toggleSpeakerMute}
-                  className={`p-3.5 rounded-full border transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-full border transition-all cursor-pointer active:scale-95 ${
                     isSpeakerMuted 
                       ? 'bg-rose-500/20 border-rose-500 text-rose-400' 
-                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:text-white'
+                      : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:text-white'
                   }`}
                   title={isSpeakerMuted ? "Unmute Speaker" : "Mute Speaker"}
                 >
@@ -1192,34 +1213,34 @@ export default function FloatingChatWidget({ onBookMeeting }) {
             <>
               {/* Cross-Channel Referral Notification Banner if present */}
               {referralCode && (
-                <div className="p-2 px-3 bg-blue-950/40 border-b border-blue-500/20 text-[10.5px] text-blue-300 flex items-center justify-between">
-                  <span>Connected to your WhatsApp outreach record!</span>
-                  <span className="font-mono text-[9px] bg-blue-500/20 px-1.5 py-0.5 rounded font-bold">
+                <div className="px-3.5 py-2 bg-blue-950/50 border-b border-blue-500/25 text-[11px] text-blue-200 flex items-center justify-between shrink-0">
+                  <span className="truncate">Connected to your WhatsApp outreach record!</span>
+                  <span className="font-mono text-[9.5px] bg-blue-500/20 px-2 py-0.5 rounded-md font-bold shrink-0 ml-2">
                     {referralCode}
                   </span>
                 </div>
               )}
 
               {/* Chat Messages Feed */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
+              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 text-xs bg-[radial-gradient(ellipse_at_top_right,_rgba(249,115,22,0.06),transparent_60%)]">
                 {messages.map((msg, i) => {
                   const isAssistant = msg.role === 'assistant';
                   return (
                     <div
                       key={i}
-                      className={`flex gap-2.5 ${isAssistant ? 'justify-start' : 'justify-end'}`}
+                      className={`flex gap-2 ${isAssistant ? 'justify-start' : 'justify-end'}`}
                     >
                       {isAssistant && (
-                        <div className="w-6 h-6 rounded-lg bg-orange-500/20 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-500/15 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0 mt-0.5">
                           <Bot className="w-3.5 h-3.5 text-orange-400" />
                         </div>
                       )}
 
                       <div
-                        className={`max-w-[85%] rounded-2xl p-3 leading-relaxed text-[11.5px] ${
+                        className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 leading-relaxed text-[13px] sm:text-[12px] ${
                           isAssistant
-                            ? 'bg-slate-900 border border-slate-800 text-slate-100 rounded-tl-sm'
-                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-medium rounded-tr-sm shadow-md shadow-blue-600/30'
+                            ? 'bg-slate-900/90 border border-slate-800/90 text-slate-100 rounded-tl-sm shadow-lg'
+                            : 'bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white font-medium rounded-tr-sm shadow-lg shadow-blue-600/25 border border-white/10'
                         }`}
                       >
                         {/* Audio Player if message has voice audio */}
@@ -1233,7 +1254,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
 
                         {/* Transcript note if user sent voice note */}
                         {msg.userTranscript && (
-                          <div className="text-[10px] text-orange-300/90 italic mb-1.5 pb-1 border-b border-slate-800">
+                          <div className="text-[10.5px] text-orange-300/90 italic mb-1.5 pb-1 border-b border-slate-800">
                             🎤 Hearing: "{msg.userTranscript}"
                           </div>
                         )}
@@ -1268,31 +1289,31 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                         )}
 
                         {/* Text Content */}
-                        <p className="whitespace-pre-line">{msg.text}</p>
+                        <p className="whitespace-pre-line break-words">{msg.text}</p>
                         
                         {/* Meeting CTA if suggested by bot */}
                         {msg.suggest_meeting && (
-                          <div className="mt-2.5 pt-2 border-t border-slate-800 flex items-center gap-2">
+                          <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex items-center gap-2">
                             <button
                               onClick={() => {
                                 if (onBookMeeting) onBookMeeting();
                                 setIsOpen(false);
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:opacity-90 text-slate-950 font-black text-[10.5px] flex items-center gap-1.5 shadow-md shadow-orange-500/20 cursor-pointer"
+                              className="w-full sm:w-auto justify-center px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-black text-[11px] flex items-center gap-1.5 shadow-md shadow-orange-500/20 cursor-pointer transition-all"
                             >
-                              <Calendar className="w-3 h-3" />
+                              <Calendar className="w-3.5 h-3.5 shrink-0" />
                               <span>Book Meeting with Hafiz Ahmad Raza</span>
                             </button>
                           </div>
                         )}
 
-                        <span className="block text-[9px] text-slate-400 mt-1 text-right">
+                        <span className="block text-[9.5px] text-slate-400/80 mt-1.5 text-right">
                           {msg.timestamp}
                         </span>
                       </div>
 
                       {!isAssistant && (
-                        <div className="w-6 h-6 rounded-lg bg-blue-500/20 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-7 h-7 rounded-xl bg-blue-500/20 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0 mt-0.5">
                           <User className="w-3.5 h-3.5" />
                         </div>
                       )}
@@ -1301,11 +1322,11 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                 })}
 
                 {loading && (
-                  <div className="flex items-center gap-2 text-slate-400 text-xs py-1">
-                    <div className="w-6 h-6 rounded-lg bg-orange-500/20 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2.5 text-slate-300 text-xs py-1">
+                    <div className="w-7 h-7 rounded-xl bg-orange-500/20 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0">
                       <Zap className="w-3.5 h-3.5 animate-spin text-orange-400" />
                     </div>
-                    <span className="italic text-[11px]">Senior Sales Manager & AI Multimodal Engines analyzing...</span>
+                    <span className="italic text-[11.5px] text-slate-400">Solutions Architect analyzing...</span>
                   </div>
                 )}
                 <div ref={chatBottomRef} />
@@ -1313,27 +1334,27 @@ export default function FloatingChatWidget({ onBookMeeting }) {
 
               {/* Upload Error Alert if any */}
               {uploadError && (
-                <div className="px-3 py-1.5 bg-rose-950/60 border-t border-rose-500/30 flex items-center gap-2 text-[10.5px] text-rose-300">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                <div className="px-3.5 py-2 bg-rose-950/70 border-t border-rose-500/30 flex items-center gap-2 text-[11px] text-rose-200 shrink-0">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
                   <span className="flex-1">{uploadError}</span>
-                  <button onClick={() => setUploadError('')} className="text-rose-400 hover:text-white cursor-pointer">
-                    <X className="w-3 h-3" />
+                  <button onClick={() => setUploadError('')} className="text-rose-400 hover:text-white cursor-pointer p-1">
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
 
               {/* Attachment Preview Tray */}
               {attachments.length > 0 && (
-                <div className="p-2.5 bg-slate-950/95 border-t border-slate-800 space-y-2">
+                <div className="p-2.5 bg-slate-950/95 border-t border-slate-800 space-y-2 shrink-0">
                   <div className="flex items-center justify-between text-[10.5px]">
                     <span className="text-orange-400 font-semibold flex items-center gap-1.5">
                       <Sparkles className="w-3 h-3 text-orange-400 animate-pulse" />
-                      Multimodal Ready ({attachments.length} attached)
+                      Ready to analyze ({attachments.length} attached)
                     </span>
                     <button 
                       type="button"
                       onClick={() => setAttachments([])}
-                      className="text-slate-400 hover:text-rose-400 text-[10px] cursor-pointer"
+                      className="text-slate-400 hover:text-rose-400 text-[10.5px] cursor-pointer"
                     >
                       Clear all
                     </button>
@@ -1362,10 +1383,10 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                         <button
                           type="button"
                           onClick={() => removeAttachment(att.id)}
-                          className="w-4 h-4 rounded-full bg-slate-800 hover:bg-rose-500 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer ml-1 transition-colors shrink-0"
+                          className="w-5 h-5 rounded-full bg-slate-800 hover:bg-rose-500 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer ml-1 transition-colors shrink-0"
                           title="Remove file"
                         >
-                          <X className="w-2.5 h-2.5" />
+                          <X className="w-3 h-3" />
                         </button>
                       </div>
                     ))}
@@ -1374,13 +1395,13 @@ export default function FloatingChatWidget({ onBookMeeting }) {
               )}
 
               {/* Quick Suggestion Chips */}
-              <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto text-[10.5px]">
+              <div className="px-3 pt-1.5 pb-2 flex items-center gap-2 overflow-x-auto text-[11px] shrink-0 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {quickQuestions.map((q, idx) => (
                   <button
                     key={idx}
                     onClick={() => handleSendMessage(q)}
                     disabled={loading || isRecording}
-                    className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-orange-500/40 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-800 hover:border-orange-500/50 whitespace-nowrap cursor-pointer transition-all active:scale-95 disabled:opacity-50 shadow-sm shrink-0"
                   >
                     {q}
                   </button>
@@ -1406,10 +1427,10 @@ export default function FloatingChatWidget({ onBookMeeting }) {
               />
 
               {/* Input Bar / Voice Recorder Bar */}
-              <div className="p-3 bg-slate-900/90 border-t border-slate-800">
+              <div className="p-2.5 sm:p-3 bg-slate-900/95 border-t border-slate-800/90 shrink-0">
                 {isRecording ? (
                   // Recording Active View
-                  <div className="flex items-center justify-between gap-3 bg-slate-950 border border-rose-500/40 rounded-2xl px-3.5 py-2">
+                  <div className="flex items-center justify-between gap-3 bg-slate-950 border border-rose-500/45 rounded-2xl px-3.5 py-2.5">
                     <div className="flex items-center gap-2.5">
                       <span className="relative flex h-3 w-3">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
@@ -1419,7 +1440,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                         {formatTimer(recordSeconds)}
                       </span>
                       {/* Pulse soundwave */}
-                      <div className="flex items-center gap-0.5 h-3 px-1">
+                      <div className="flex items-center gap-0.5 h-3.5 px-1">
                         {[40, 80, 50, 90, 60, 75].map((h, i) => (
                           <span
                             key={i}
@@ -1434,7 +1455,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                       <button
                         type="button"
                         onClick={cancelVoiceRecording}
-                        className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 hover:bg-slate-700 transition-colors cursor-pointer"
+                        className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 hover:bg-slate-700 transition-colors cursor-pointer"
                         title="Cancel recording"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1442,7 +1463,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                       <button
                         type="button"
                         onClick={stopAndSendVoiceRecording}
-                        className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-bold text-xs flex items-center gap-1 shadow-md hover:brightness-110 cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md hover:brightness-110 cursor-pointer"
                         title="Send Voice Note"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -1451,20 +1472,20 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                     </div>
                   </div>
                 ) : (
-                  // Normal Text Input View + Multimodal Upload Buttons + Mic Button
+                  // Unified Pill Composer Bar (16px font on mobile prevents iOS Safari zoom!)
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
                       handleSendMessage();
                     }}
-                    className="flex items-center gap-1.5"
+                    className="flex items-center gap-1 bg-slate-950/95 border border-slate-800 focus-within:border-orange-500/60 rounded-2xl p-1.5 transition-colors shadow-inner"
                   >
                     {/* Picture Upload Button */}
                     <button
                       type="button"
                       onClick={() => imageInputRef.current?.click()}
                       disabled={loading}
-                      className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-amber-400 border border-slate-700 hover:border-amber-500/40 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                      className="w-8 h-8 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-amber-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                       title="Upload picture / screenshot / design mockup for AI visual analysis"
                     >
                       <ImageIcon className="w-4 h-4" />
@@ -1475,7 +1496,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={loading}
-                      className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-orange-400 border border-slate-700 hover:border-orange-500/40 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                      className="w-8 h-8 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-orange-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                       title="Upload PDF, Word, CSV, JSON, code or specification files for AI document analysis"
                     >
                       <Paperclip className="w-4 h-4" />
@@ -1485,9 +1506,9 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                       type="text"
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
-                      placeholder={attachments.length > 0 ? "Add note about file(s)..." : "Type in any language (English, اردو, etc.)..."}
+                      placeholder={attachments.length > 0 ? "Add note about file(s)..." : "Ask anything in any language..."}
                       disabled={loading}
-                      className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none"
                     />
 
                     {/* Microphone Voice Note Button */}
@@ -1495,7 +1516,7 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                       type="button"
                       onClick={startVoiceRecording}
                       disabled={loading}
-                      className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-orange-400 border border-slate-700 hover:border-orange-500/40 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                      className="w-8 h-8 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-orange-400 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                       title="Record voice message in any language"
                     >
                       <Mic className="w-4 h-4" />
@@ -1505,10 +1526,10 @@ export default function FloatingChatWidget({ onBookMeeting }) {
                     <button
                       type="submit"
                       disabled={loading || (!input.trim() && attachments.length === 0)}
-                      className="p-2 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-bold shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-50 hover:opacity-90 shrink-0"
+                      className="w-9 h-8 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 text-slate-950 font-bold shadow-md shadow-orange-500/25 flex items-center justify-center cursor-pointer disabled:opacity-45 hover:brightness-110 active:scale-95 transition-all shrink-0"
                       title="Send message and attachments"
                     >
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-4 h-4" />
                     </button>
                   </form>
                 )}
