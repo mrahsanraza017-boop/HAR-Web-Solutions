@@ -1,9 +1,32 @@
+from pathlib import Path
 from typing import Dict, Any
 from fastapi import APIRouter, HTTPException
 from app.config import settings
 from app.schemas import AgentSettingsOut, AgentSettingsUpdate
 
 router = APIRouter(prefix="/settings", tags=["Agent Configuration"])
+
+WA_AGENT_DIR = Path(__file__).resolve().parent.parent.parent
+
+
+def _persist_wa_settings_to_env():
+    lines = [
+        f"PORT={settings.PORT}",
+        f"DATABASE_URL={settings.DATABASE_URL}",
+        f"DEFAULT_WHATSAPP_PROVIDER={settings.DEFAULT_WHATSAPP_PROVIDER}",
+        f"MAX_DAILY_OUTREACH={settings.MAX_DAILY_OUTREACH}",
+        f"AI_API_KEY={settings.AI_API_KEY or ''}",
+        f"AI_MODEL={settings.AI_MODEL}",
+        f"META_CLOUD_API_ENABLED={'true' if settings.META_CLOUD_API_ENABLED else 'false'}",
+        f"META_PHONE_NUMBER_ID={settings.META_PHONE_NUMBER_ID or ''}",
+        f"META_ACCESS_TOKEN={settings.META_ACCESS_TOKEN or ''}",
+        f"META_WABA_ID={settings.META_WABA_ID or ''}",
+        f"WHATSAPP_VERIFY_TOKEN={settings.WHATSAPP_VERIFY_TOKEN or 'har_whatsapp_verify_token_2026'}",
+    ]
+    try:
+        (WA_AGENT_DIR / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:
+        pass
 
 @router.get("", response_model=AgentSettingsOut)
 async def get_agent_settings():
@@ -64,4 +87,5 @@ async def update_agent_settings(payload: AgentSettingsUpdate):
     if payload.meta_verify_token is not None:
         settings.WHATSAPP_VERIFY_TOKEN = payload.meta_verify_token.strip() or "har_whatsapp_verify_token_2026"
 
+    _persist_wa_settings_to_env()
     return await get_agent_settings()

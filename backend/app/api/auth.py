@@ -819,8 +819,10 @@ async def verify_google_identity(payload: GoogleAuthRequest) -> dict:
     }
 
 @router.get("/config")
-async def get_auth_public_config():
+async def get_auth_public_config(db: AsyncSession = Depends(get_db)):
     """Returns public authentication parameters such as Google Client ID."""
+    from app.api.settings import load_settings_from_db
+    await load_settings_from_db(db)
     return {
         "google_client_id": settings.GOOGLE_CLIENT_ID or "",
         "google_enabled": True
@@ -832,6 +834,8 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
     Authenticate or Register a Client via Continue with Google.
     Accounts authenticated with Google are automatically verified.
     """
+    from app.api.settings import load_settings_from_db
+    await load_settings_from_db(db)
     google_user = await verify_google_identity(payload)
     email_clean = google_user["email"]
     name_clean = google_user["name"]

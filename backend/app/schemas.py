@@ -134,7 +134,9 @@ class DashboardStats(BaseModel):
 class SettingsUpdate(BaseModel):
     google_maps_api_key: Optional[str] = None
     gemini_api_key: Optional[str] = None
+    google_client_id: Optional[str] = None
     min_score: Optional[int] = None
+    include_social_only: Optional[bool] = None
     verification_strictness: Optional[str] = None
     default_delay_seconds: Optional[float] = None
     whatsapp_auto_outreach: Optional[bool] = None

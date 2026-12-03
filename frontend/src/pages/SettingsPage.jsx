@@ -11,6 +11,7 @@ export default function SettingsPage() {
   const [delay, setDelay] = useState(1.0);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // WhatsApp configuration state
   const [waAutoOutreach, setWaAutoOutreach] = useState(false);
@@ -26,6 +27,7 @@ export default function SettingsPage() {
   const [waTwilioToken, setWaTwilioToken] = useState('');
   const [waTwilioFrom, setWaTwilioFrom] = useState('');
   const [waGatewayUrl, setWaGatewayUrl] = useState('');
+  const [waGatewayKey, setWaGatewayKey] = useState('');
   const [waDelay, setWaDelay] = useState(8.0);
   const [waTemplate, setWaTemplate] = useState('');
 
@@ -73,8 +75,10 @@ export default function SettingsPage() {
       if (data.whatsapp_verify_token) {
         setWaVerifyToken(data.whatsapp_verify_token);
       }
+      if (data.whatsapp_twilio_from) setWaTwilioFrom(data.whatsapp_twilio_from);
+      if (data.whatsapp_gateway_url) setWaGatewayUrl(data.whatsapp_gateway_url);
       const currentModel = (data.groq_model || '').toLowerCase();
-      if (!data.groq_model || currentModel.includes('whisper') || currentModel.includes('guard') || currentModel.includes('llama-3.3-70b')) {
+      if (!data.groq_model || currentModel.includes('whisper') || currentModel.includes('guard')) {
         setGroqModel('openai/gpt-oss-120b');
       } else {
         setGroqModel(data.groq_model);
@@ -186,6 +190,7 @@ export default function SettingsPage() {
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError('');
     try {
       const payload = {
         verification_strictness: strictness,
@@ -214,6 +219,7 @@ export default function SettingsPage() {
       if (waTwilioToken.trim()) payload.whatsapp_twilio_token = waTwilioToken.trim();
       if (waTwilioFrom.trim()) payload.whatsapp_twilio_from = waTwilioFrom.trim();
       if (waGatewayUrl.trim()) payload.whatsapp_gateway_url = waGatewayUrl.trim();
+      if (waGatewayKey.trim()) payload.whatsapp_gateway_key = waGatewayKey.trim();
       if (waAgentKey.trim()) payload.whatsapp_ai_agent_api_key = waAgentKey.trim();
       if (bizName.trim()) payload.business_name = bizName.trim();
       if (bizOwner.trim()) payload.business_owner = bizOwner.trim();
@@ -222,20 +228,27 @@ export default function SettingsPage() {
       if (googleMeetLink.trim()) payload.google_meet_default_link = googleMeetLink.trim();
       if (googleClientIdInput !== undefined) payload.google_client_id = googleClientIdInput.trim();
 
-      await updateSettings(payload);
+      const saveRes = await updateSettings(payload);
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-      
-      const updated = await fetchSettings();
+      setTimeout(() => setSavedSuccess(false), 4000);
+
+      const updated = saveRes?.settings || await fetchSettings();
       setCurrent(updated);
+      if (updated?.google_client_id !== undefined) {
+        setGoogleClientIdInput(updated.google_client_id || '');
+      }
       setGoogleKey('');
       setGeminiKey('');
       setGroqKey('');
+      setWaPhoneId('');
       setWaAccessToken('');
+      setWaTwilioSid('');
       setWaTwilioToken('');
+      setWaGatewayKey('');
       setWaAgentKey('');
       setSmtpPassword('');
     } catch (err) {
+      setSaveError(err.message || 'Failed to save settings');
       alert('Error updating settings: ' + err.message);
     } finally {
       setSaving(false);
@@ -285,7 +298,8 @@ export default function SettingsPage() {
                 type="password"
                 value={googleKey}
                 onChange={(e) => setGoogleKey(e.target.value)}
-                placeholder="AIzaSy..."
+                placeholder={current?.google_maps_api_key_configured ? current.google_maps_api_key_masked : "AIzaSy..."}
+                autoComplete="new-password"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
               />
             </div>
@@ -308,7 +322,8 @@ export default function SettingsPage() {
                 type="password"
                 value={geminiKey}
                 onChange={(e) => setGeminiKey(e.target.value)}
-                placeholder="AIzaSy..."
+                placeholder={current?.gemini_api_key_configured ? current.gemini_api_key_masked : "AIzaSy..."}
+                autoComplete="new-password"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
               />
             </div>
@@ -388,7 +403,7 @@ export default function SettingsPage() {
                     type={showGroqKey ? "text" : "password"}
                     value={groqKey}
                     onChange={(e) => setGroqKey(e.target.value)}
-                    placeholder="gsk_..."
+                    placeholder={current?.groq_api_key_configured ? current.groq_api_key_masked : "gsk_..."}
                     autoComplete="new-password"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-4 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 font-mono"
                   />
@@ -447,13 +462,15 @@ export default function SettingsPage() {
                   onChange={(e) => setGroqModel(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
                 >
-                  <option value="llama-3.3-70b-versatile">LLaMA 3.3 70B Versatile (Recommended: Best Accuracy & Sales Logic)</option>
+                  <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Recommended: Flagship Reasoning)</option>
+                  <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Fast Reasoning)</option>
+                  <option value="llama-3.3-70b-versatile">LLaMA 3.3 70B Versatile (High Accuracy & Sales Logic)</option>
                   <option value="llama3-70b-8192">LLaMA 3 70B 8k (High Performance)</option>
                   <option value="llama3-8b-8192">LLaMA 3 8B 8k (High Speed & Low Latency)</option>
                   <option value="mixtral-8x7b-32768">Mixtral 8x7B 32k (High Context Window)</option>
                   <option value="gemma2-9b-it">Google Gemma 2 9B IT</option>
                   {accountModels
-                    .filter(m => !["llama-3.3-70b-versatile", "llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma2-9b-it"].includes(m))
+                    .filter(m => !["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma2-9b-it"].includes(m))
                     .map(m => (
                       <option key={m} value={m}>{m} (Account Active)</option>
                     ))
@@ -749,22 +766,37 @@ export default function SettingsPage() {
           {waProvider === 'twilio' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
               <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Twilio Account SID</label>
+                <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center justify-between">
+                  <span>Twilio Account SID</span>
+                  {current?.whatsapp_twilio_sid_configured && (
+                    <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                      <Check className="w-3 h-3" /> Saved
+                    </span>
+                  )}
+                </label>
                 <input
                   type="text"
                   value={waTwilioSid}
                   onChange={e => setWaTwilioSid(e.target.value)}
-                  placeholder="AC..."
+                  placeholder={current?.whatsapp_twilio_sid_configured ? current.whatsapp_twilio_sid_masked : "AC..."}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Twilio Auth Token</label>
+                <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center justify-between">
+                  <span>Twilio Auth Token</span>
+                  {current?.whatsapp_twilio_token_configured && (
+                    <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                      <Check className="w-3 h-3" /> Saved
+                    </span>
+                  )}
+                </label>
                 <input
                   type="password"
                   value={waTwilioToken}
                   onChange={e => setWaTwilioToken(e.target.value)}
-                  placeholder="********"
+                  placeholder={current?.whatsapp_twilio_token_configured ? current.whatsapp_twilio_token_masked : "********"}
+                  autoComplete="new-password"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -782,15 +814,35 @@ export default function SettingsPage() {
           )}
 
           {waProvider === 'custom_gateway' && (
-            <div className="pt-2">
-              <label className="text-xs font-semibold text-slate-300 block mb-1">Gateway Endpoint URL</label>
-              <input
-                type="text"
-                value={waGatewayUrl}
-                onChange={e => setWaGatewayUrl(e.target.value)}
-                placeholder="https://api.mygateway.com/v1"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1">Gateway Endpoint URL</label>
+                <input
+                  type="text"
+                  value={waGatewayUrl}
+                  onChange={e => setWaGatewayUrl(e.target.value)}
+                  placeholder="https://api.mygateway.com/v1"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center justify-between">
+                  <span>Gateway API Key</span>
+                  {current?.whatsapp_gateway_key_configured && (
+                    <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                      <Check className="w-3 h-3" /> Saved
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="password"
+                  value={waGatewayKey}
+                  onChange={e => setWaGatewayKey(e.target.value)}
+                  placeholder={current?.whatsapp_gateway_key_configured ? current.whatsapp_gateway_key_masked : "Bearer / API key"}
+                  autoComplete="new-password"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1109,9 +1161,14 @@ export default function SettingsPage() {
 
         {/* Save Bar */}
         <div className="flex items-center justify-end gap-3 pt-2">
+          {saveError && (
+            <span className="flex items-center gap-1 text-xs text-red-400 font-semibold">
+              <Shield className="w-4 h-4" /> {saveError}
+            </span>
+          )}
           {savedSuccess && (
             <span className="flex items-center gap-1 text-xs text-emerald-400 font-bold">
-              <Check className="w-4 h-4" /> Settings updated successfully
+              <Check className="w-4 h-4" /> Settings &amp; keys saved permanently
             </span>
           )}
           <button

@@ -209,15 +209,6 @@ export async function fetchSettings() {
 }
 
 export async function updateSettings(settings) {
-  // Always update local cache immediately
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const prevStr = localStorage.getItem('har_cached_settings');
-      const prev = prevStr ? JSON.parse(prevStr) : {};
-      localStorage.setItem('har_cached_settings', JSON.stringify({ ...prev, ...settings }));
-    }
-  } catch (e) {}
-
   const res = await fetch(`${BASE_URL}/settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -227,6 +218,11 @@ export async function updateSettings(settings) {
   if (!res.ok) {
     throw new Error(data?.detail || data?.message || 'Failed to save settings');
   }
+  try {
+    if (typeof localStorage !== 'undefined' && data?.settings) {
+      localStorage.setItem('har_cached_settings', JSON.stringify(data.settings));
+    }
+  } catch (e) {}
   return data;
 }
 

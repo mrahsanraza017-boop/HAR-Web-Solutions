@@ -30,13 +30,16 @@ async def lifespan(app: FastAPI):
         print("Portfolio seed notice:", e)
 
     # Ensure permanent admin account (meharhammad994@gmail.com) is provisioned
+    # and hydrate persisted system_configs into runtime settings
     try:
         from app.database import AsyncSessionLocal
         from app.api.auth import ensure_permanent_admin_account
+        from app.api.settings import load_settings_from_db
         async with AsyncSessionLocal() as session:
             await ensure_permanent_admin_account(session)
+            await load_settings_from_db(session)
     except Exception as e:
-        print("Admin account sync notice:", e)
+        print("Admin/settings startup sync notice:", e)
     yield
 
 app = FastAPI(

@@ -94,27 +94,27 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
     <section className="relative overflow-hidden pt-10 sm:pt-12 pb-16 lg:pt-16 lg:pb-24 border-b border-slate-800/80">
       
       {/* 1. Cinematic 3D Services Background Image */}
-      <div className="absolute inset-0 -z-20 overflow-hidden pointer-events-none" aria-hidden="true">
+      <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
         <img 
           src="/services-hero-bg.jpg" 
           alt="" 
           width="1920"
           height="1080"
           decoding="async"
-          className="w-full h-full object-cover object-center scale-105 opacity-20 mix-blend-screen transition-all duration-1000"
+          className="w-full h-full object-cover object-center scale-105 opacity-25 mix-blend-screen transition-all duration-1000"
           onError={(e) => {
             e.target.onerror = null;
             e.target.src = '/src/assets/services-hero-bg.jpg';
           }}
         />
-        {/* Layered subtle gradients allowing the 3D video to shine through with full readability */}
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/60 via-slate-950/30 to-slate-950/80" />
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-transparent to-slate-950/80" />
+        {/* Translucent gradients allowing the 3D background animation to shine through clearly */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#020617]/55 via-transparent to-[#020617]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/70 via-transparent to-[#020617]/70" />
       </div>
 
       {/* 2. Ambient Lighting Lights */}
-      <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[450px] bg-gradient-to-tr from-blue-600/25 via-indigo-600/20 to-orange-500/15 rounded-full blur-[140px] pointer-events-none -z-10" />
-      <div className="absolute top-1/2 right-10 w-80 h-80 bg-orange-500/10 rounded-full blur-[120px] pointer-events-none -z-10" />
+      <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[220px] sm:w-[700px] sm:h-[450px] bg-gradient-to-tr from-blue-600/20 via-indigo-600/15 to-orange-500/10 rounded-full blur-[90px] sm:blur-[140px] pointer-events-none -z-10" />
+      <div className="absolute top-1/2 right-10 w-48 h-48 sm:w-80 sm:h-80 bg-orange-500/10 rounded-full blur-[80px] sm:blur-[120px] pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         

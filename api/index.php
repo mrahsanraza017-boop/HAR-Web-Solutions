@@ -1384,30 +1384,88 @@ function sanitize_chat_model(?string $model): string {
     return $model;
 }
 
-// Helper to upsert system config value
+// Helper to upsert system config value safely across MySQL and SQLite
 function set_sys_config(PDO $db, string $key, ?string $value): void {
-    global $db_driver;
     if ($value === null) return;
     $now = date('Y-m-d H:i:s');
-    if ($db_driver === 'mysql') {
-        $stmt = $db->prepare("
-            INSERT INTO system_configs (config_key, config_value, updated_at) 
-            VALUES (:k, :v, :now)
-            ON DUPLICATE KEY UPDATE 
-                config_value = :v2, 
-                updated_at = :now2
-        ");
-        $stmt->execute([':k' => $key, ':v' => $value, ':now' => $now, ':v2' => $value, ':now2' => $now]);
+    $check = $db->prepare("SELECT config_key FROM system_configs WHERE config_key = :k LIMIT 1");
+    $check->execute([':k' => $key]);
+    $existing_key = $check->fetchColumn();
+    if ($existing_key !== false && $existing_key !== null) {
+        $upd = $db->prepare("UPDATE system_configs SET config_value = :v, updated_at = :now WHERE config_key = :k");
+        $upd->execute([':v' => $value, ':now' => $now, ':k' => $key]);
     } else {
-        $stmt = $db->prepare("
-            INSERT INTO system_configs (config_key, config_value, updated_at) 
-            VALUES (:k, :v, :now)
-            ON CONFLICT(config_key) DO UPDATE SET 
-                config_value = excluded.config_value, 
-                updated_at = :now2
-        ");
-        $stmt->execute([':k' => $key, ':v' => $value, ':now' => $now, ':now2' => $now]);
+        $ins = $db->prepare("INSERT INTO system_configs (config_key, config_value, updated_at) VALUES (:k, :v, :now)");
+        $ins->execute([':k' => $key, ':v' => $value, ':now' => $now]);
     }
+}
+
+function build_settings_payload(PDO $db): array {
+    $active_ai_key = get_active_ai_api_key($db);
+    $groq_key = get_sys_config($db, 'groq_api_key', '') ?: get_environment_config('GROQ_API_KEY') ?: $active_ai_key;
+    $wa_ai_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '') ?: get_environment_config('WHATSAPP_AI_AGENT_API_KEY') ?: $active_ai_key;
+    $groq_model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
+    $gmaps_key = get_sys_config($db, 'google_maps_api_key', 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI');
+    $gemini_key = get_sys_config($db, 'gemini_api_key', '');
+    $twilio_sid = get_sys_config($db, 'whatsapp_twilio_sid', '');
+    $twilio_token = get_sys_config($db, 'whatsapp_twilio_token', '');
+    $gateway_key = get_sys_config($db, 'whatsapp_gateway_key', '');
+    $smtp_host = get_sys_config($db, 'smtp_host', 'smtp.hostinger.com');
+    $smtp_user = get_sys_config($db, 'smtp_user', 'support@harwebsolutions.site');
+
+    return [
+        "google_maps_api_key_configured" => !empty($gmaps_key),
+        "google_maps_api_key_masked" => mask_secret($gmaps_key),
+        "gemini_api_key_configured" => !empty($gemini_key),
+        "gemini_api_key_masked" => mask_secret($gemini_key),
+        "verification_strictness" => get_sys_config($db, 'verification_strictness', 'strict'),
+        "default_delay_seconds" => (float)get_sys_config($db, 'default_delay_seconds', '1.0'),
+        "default_min_score" => (int)get_sys_config($db, 'default_min_score', '40'),
+        "include_social_only" => get_sys_config($db, 'include_social_only', 'true') === 'true',
+        "whatsapp_auto_outreach" => get_sys_config($db, 'whatsapp_auto_outreach', 'false') === 'true',
+        "whatsapp_provider" => get_sys_config($db, 'whatsapp_provider', 'direct'),
+        "whatsapp_phone_number_id_configured" => !empty(get_sys_config($db, 'whatsapp_phone_number_id')),
+        "whatsapp_phone_number_id_masked" => mask_secret(get_sys_config($db, 'whatsapp_phone_number_id')),
+        "whatsapp_access_token_configured" => !empty(get_sys_config($db, 'whatsapp_access_token')),
+        "whatsapp_access_token_masked" => mask_secret(get_sys_config($db, 'whatsapp_access_token')),
+        "whatsapp_verify_token" => get_sys_config($db, 'whatsapp_verify_token', 'har_whatsapp_verify_token_2026'),
+        "whatsapp_webhook_path" => "/webhooks/whatsapp",
+        "whatsapp_twilio_sid_configured" => !empty($twilio_sid),
+        "whatsapp_twilio_sid_masked" => mask_secret($twilio_sid),
+        "whatsapp_twilio_token_configured" => !empty($twilio_token),
+        "whatsapp_twilio_token_masked" => mask_secret($twilio_token),
+        "whatsapp_twilio_from" => get_sys_config($db, 'whatsapp_twilio_from', ''),
+        "whatsapp_gateway_url" => get_sys_config($db, 'whatsapp_gateway_url', ''),
+        "whatsapp_gateway_key_configured" => !empty($gateway_key),
+        "whatsapp_gateway_key_masked" => mask_secret($gateway_key),
+        "whatsapp_delay_seconds" => (float)get_sys_config($db, 'whatsapp_delay_seconds', '8.0'),
+        "whatsapp_custom_template" => get_sys_config($db, 'whatsapp_custom_template', ''),
+        "groq_api_key_configured" => !empty($active_ai_key),
+        "groq_api_key_masked" => mask_secret($groq_key ?: $active_ai_key),
+        "groq_model" => $groq_model,
+        "whatsapp_chatbot_enabled" => get_sys_config($db, 'whatsapp_chatbot_enabled', 'true') === 'true',
+        "whatsapp_chatbot_persona" => get_sys_config($db, 'whatsapp_chatbot_persona', ''),
+        "whatsapp_ai_agent_api_key_configured" => !empty($active_ai_key),
+        "whatsapp_ai_agent_api_key_masked" => mask_secret($wa_ai_key ?: $active_ai_key),
+        "ai_chatbot_connected" => !empty($active_ai_key),
+        "active_ai_provider" => "Groq Cloud High-Speed Inference ($groq_model)",
+        "business_name" => get_sys_config($db, 'business_name', 'HAR Web Solutions'),
+        "business_owner" => get_sys_config($db, 'business_owner', 'Hafiz Ahmad Raza'),
+        "owner_titles" => get_sys_config($db, 'owner_titles', 'Senior Full-Stack AI Engineer, Autonomous Agent Architect & Digital Solutions Consultant'),
+        "owner_availability" => get_sys_config($db, 'owner_availability', 'Monday - Friday, 10:00 AM - 6:00 PM (GMT/EST flexible)'),
+        "google_meet_default_link" => get_sys_config($db, 'google_meet_default_link', 'https://meet.google.com/wdw-gpfr-bez'),
+        "smtp_host" => $smtp_host,
+        "smtp_port" => (int)get_sys_config($db, 'smtp_port', '465'),
+        "smtp_user" => $smtp_user,
+        "smtp_password_configured" => !empty(get_sys_config($db, 'smtp_password')),
+        "smtp_password_masked" => mask_secret(get_sys_config($db, 'smtp_password')),
+        "smtp_from" => get_sys_config($db, 'smtp_from', 'HAR Web Solutions <support@harwebsolutions.site>'),
+        "smtp_tls" => get_sys_config($db, 'smtp_tls', 'true') === 'true',
+        "smtp_configured" => !empty($smtp_host) && !empty($smtp_user),
+        "google_client_id" => get_sys_config($db, 'google_client_id', ''),
+        "auth_secret_key_configured" => true,
+        "auth_secret_key_masked" => "b389********6637"
+    ];
 }
 
 // 4. Parse Request Path and Method
@@ -1438,60 +1496,7 @@ if (empty($body) && !empty($_POST)) {
 
 // --- GET /api/settings or /api/whatsapp/settings ---
 if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && $method === 'GET') {
-    $active_ai_key = get_active_ai_api_key($db);
-    $groq_key = get_sys_config($db, 'groq_api_key', '') ?: get_environment_config('GROQ_API_KEY') ?: $active_ai_key;
-    $wa_ai_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '') ?: get_environment_config('WHATSAPP_AI_AGENT_API_KEY') ?: $active_ai_key;
-    $groq_model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
-    $gmaps_key = get_sys_config($db, 'google_maps_api_key', 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI');
-    $gemini_key = get_sys_config($db, 'gemini_api_key', '');
-
-    echo json_encode([
-        "google_maps_api_key_configured" => !empty($gmaps_key),
-        "google_maps_api_key_masked" => mask_secret($gmaps_key),
-        "gemini_api_key_configured" => !empty($gemini_key),
-        "gemini_api_key_masked" => mask_secret($gemini_key),
-        "verification_strictness" => get_sys_config($db, 'verification_strictness', 'strict'),
-        "default_delay_seconds" => (float)get_sys_config($db, 'default_delay_seconds', '1.0'),
-        "default_min_score" => (int)get_sys_config($db, 'default_min_score', '40'),
-        "include_social_only" => get_sys_config($db, 'include_social_only', 'true') === 'true',
-        "whatsapp_auto_outreach" => get_sys_config($db, 'whatsapp_auto_outreach', 'false') === 'true',
-        "whatsapp_provider" => get_sys_config($db, 'whatsapp_provider', 'direct'),
-        "whatsapp_phone_number_id_configured" => !empty(get_sys_config($db, 'whatsapp_phone_number_id')),
-        "whatsapp_phone_number_id_masked" => mask_secret(get_sys_config($db, 'whatsapp_phone_number_id')),
-        "whatsapp_access_token_configured" => !empty(get_sys_config($db, 'whatsapp_access_token')),
-        "whatsapp_access_token_masked" => mask_secret(get_sys_config($db, 'whatsapp_access_token')),
-        "whatsapp_verify_token" => get_sys_config($db, 'whatsapp_verify_token', 'har_whatsapp_verify_token_2026'),
-        "whatsapp_webhook_path" => "/webhooks/whatsapp",
-        "whatsapp_twilio_sid_configured" => !empty(get_sys_config($db, 'whatsapp_twilio_sid')),
-        "whatsapp_twilio_sid_masked" => mask_secret(get_sys_config($db, 'whatsapp_twilio_sid')),
-        "whatsapp_delay_seconds" => (float)get_sys_config($db, 'whatsapp_delay_seconds', '8.0'),
-        "whatsapp_custom_template" => get_sys_config($db, 'whatsapp_custom_template', ''),
-        "groq_api_key_configured" => !empty($active_ai_key),
-        "groq_api_key_masked" => mask_secret($groq_key ?: $active_ai_key),
-        "groq_model" => $groq_model,
-        "whatsapp_chatbot_enabled" => get_sys_config($db, 'whatsapp_chatbot_enabled', 'true') === 'true',
-        "whatsapp_chatbot_persona" => get_sys_config($db, 'whatsapp_chatbot_persona', ''),
-        "whatsapp_ai_agent_api_key_configured" => !empty($active_ai_key),
-        "whatsapp_ai_agent_api_key_masked" => mask_secret($wa_ai_key ?: $active_ai_key),
-        "ai_chatbot_connected" => !empty($active_ai_key),
-        "active_ai_provider" => "Groq Cloud High-Speed Inference ($groq_model)",
-        "business_name" => get_sys_config($db, 'business_name', 'HAR Web Solutions'),
-        "business_owner" => get_sys_config($db, 'business_owner', 'Hafiz Ahmad Raza'),
-        "owner_titles" => get_sys_config($db, 'owner_titles', 'Senior Full-Stack AI Engineer, Autonomous Agent Architect & Digital Solutions Consultant'),
-        "owner_availability" => get_sys_config($db, 'owner_availability', 'Monday - Friday, 10:00 AM - 6:00 PM (GMT/EST flexible)'),
-        "google_meet_default_link" => get_sys_config($db, 'google_meet_default_link', 'https://meet.google.com/wdw-gpfr-bez'),
-        "smtp_host" => get_sys_config($db, 'smtp_host', 'smtp.hostinger.com'),
-        "smtp_port" => (int)get_sys_config($db, 'smtp_port', '465'),
-        "smtp_user" => get_sys_config($db, 'smtp_user', 'support@harwebsolutions.site'),
-        "smtp_password_configured" => !empty(get_sys_config($db, 'smtp_password')),
-        "smtp_password_masked" => mask_secret(get_sys_config($db, 'smtp_password')),
-        "smtp_from" => get_sys_config($db, 'smtp_from', 'HAR Web Solutions <support@harwebsolutions.site>'),
-        "smtp_tls" => get_sys_config($db, 'smtp_tls', 'true') === 'true',
-        "smtp_configured" => true,
-        "google_client_id" => get_sys_config($db, 'google_client_id', ''),
-        "auth_secret_key_configured" => true,
-        "auth_secret_key_masked" => "b389********6637"
-    ]);
+    echo json_encode(build_settings_payload($db));
     exit;
 }
 
@@ -1499,8 +1504,8 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && $method =
 if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method === 'POST' || $method === 'PUT')) {
     $keys_to_update = [
         'google_maps_api_key', 'gemini_api_key', 'groq_api_key', 'whatsapp_ai_agent_api_key',
-        'groq_model', 'verification_strictness', 'min_score', 'default_delay_seconds',
-        'whatsapp_auto_outreach', 'whatsapp_provider', 'whatsapp_phone_number_id',
+        'groq_model', 'verification_strictness', 'min_score', 'default_min_score', 'include_social_only',
+        'default_delay_seconds', 'whatsapp_auto_outreach', 'whatsapp_provider', 'whatsapp_phone_number_id',
         'whatsapp_access_token', 'whatsapp_verify_token', 'whatsapp_twilio_sid',
         'whatsapp_twilio_token', 'whatsapp_twilio_from', 'whatsapp_gateway_url',
         'whatsapp_gateway_key', 'whatsapp_delay_seconds', 'whatsapp_custom_template',
@@ -1509,18 +1514,24 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
         'google_client_id',
         'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_tls'
     ];
+    $secret_skip_empty = [
+        'google_maps_api_key', 'gemini_api_key', 'groq_api_key', 'whatsapp_ai_agent_api_key',
+        'whatsapp_phone_number_id', 'whatsapp_access_token', 'whatsapp_twilio_sid',
+        'whatsapp_twilio_token', 'whatsapp_gateway_key', 'smtp_password'
+    ];
 
     try {
         foreach ($keys_to_update as $k) {
             if (array_key_exists($k, $body) && $body[$k] !== null) {
                 $val = is_bool($body[$k]) ? ($body[$k] ? 'true' : 'false') : trim((string)$body[$k]);
-                if ($val === '' && in_array($k, ['google_maps_api_key', 'gemini_api_key', 'groq_api_key', 'whatsapp_ai_agent_api_key', 'whatsapp_access_token', 'whatsapp_twilio_token', 'smtp_password'], true)) {
+                if ($val === '' && in_array($k, $secret_skip_empty, true)) {
                     continue;
                 }
                 if ($k === 'groq_model') {
                     $val = sanitize_chat_model($val);
                 }
-                set_sys_config($db, $k, $val);
+                $target_key = ($k === 'min_score') ? 'default_min_score' : $k;
+                set_sys_config($db, $target_key, $val);
                 if ($k === 'whatsapp_ai_agent_api_key' && !empty($val) && empty($body['groq_api_key'])) {
                     set_sys_config($db, 'groq_api_key', $val);
                 }
@@ -1534,8 +1545,9 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
 
         echo json_encode([
             "status" => "updated",
-            "message" => "Settings updated and saved permanently to Hostinger MySQL and cloud vault.",
-            "ai_chatbot_connected" => get_active_ai_api_key($db) !== ''
+            "message" => "Settings updated and saved permanently to database and cloud vault.",
+            "ai_chatbot_connected" => get_active_ai_api_key($db) !== '',
+            "settings" => build_settings_payload($db)
         ]);
     } catch (Exception $e) {
         http_response_code(500);
@@ -1637,7 +1649,8 @@ if (($sub_path === 'database/google-drive-restore' || $sub_path === 'database/gd
 
 // --- POST /api/settings/test-groq or /api/settings/test-whatsapp-agent ---
 if (($sub_path === 'settings/test-groq' || $sub_path === 'settings/test-whatsapp-agent') && $method === 'POST') {
-    $key = trim($body['groq_api_key'] ?? $body['whatsapp_ai_agent_api_key'] ?? '');
+    $submitted_key = trim($body['groq_api_key'] ?? $body['whatsapp_ai_agent_api_key'] ?? '');
+    $key = $submitted_key;
     if (empty($key)) {
         $key = get_active_ai_api_key($db);
     }
@@ -1672,10 +1685,12 @@ if (($sub_path === 'settings/test-groq' || $sub_path === 'settings/test-whatsapp
     curl_close($ch);
 
     if ($http_code === 200) {
-        set_sys_config($db, 'groq_api_key', $key);
-        set_sys_config($db, 'whatsapp_ai_agent_api_key', $key);
-        set_sys_config($db, 'groq_model', $model);
-        sync_data_vault($db, $persistent_dir);
+        if ($submitted_key !== '') {
+            set_sys_config($db, 'groq_api_key', $submitted_key);
+            set_sys_config($db, 'whatsapp_ai_agent_api_key', $submitted_key);
+            set_sys_config($db, 'groq_model', $model);
+            sync_data_vault($db, $persistent_dir);
+        }
         echo json_encode([
             "success" => true,
             "message" => "Groq AI Agent connected successfully! Active and ready for live workflows.",
@@ -1834,9 +1849,17 @@ if (($sub_path === 'personal-ai/providers/status' || $sub_path === 'personal-ai/
 
 // --- POST /api/personal-ai/providers/config or /provider-settings ---
 if (($sub_path === 'personal-ai/providers/config' || $sub_path === 'personal-ai/provider-settings') && $method === 'POST') {
-    if (!empty($body['groq_api_key'])) set_sys_config($db, 'groq_api_key', $body['groq_api_key']);
-    if (!empty($body['gemini_api_key'])) set_sys_config($db, 'gemini_api_key', $body['gemini_api_key']);
-    if (!empty($body['groq_model'])) set_sys_config($db, 'groq_model', $body['groq_model']);
+    if (!empty($body['groq_api_key']) && trim((string)$body['groq_api_key']) !== '') {
+        $gk = trim((string)$body['groq_api_key']);
+        set_sys_config($db, 'groq_api_key', $gk);
+        set_sys_config($db, 'whatsapp_ai_agent_api_key', $gk);
+    }
+    if (!empty($body['gemini_api_key']) && trim((string)$body['gemini_api_key']) !== '') {
+        set_sys_config($db, 'gemini_api_key', trim((string)$body['gemini_api_key']));
+    }
+    if (!empty($body['groq_model']) && trim((string)$body['groq_model']) !== '') {
+        set_sys_config($db, 'groq_model', sanitize_chat_model((string)$body['groq_model']));
+    }
 
     sync_data_vault($db, $persistent_dir);
 
@@ -2332,15 +2355,34 @@ if ($sub_path === 'personal-ai/image-studio/edit' && $method === 'POST') {
     exit;
 }
 
+// --- POST /api/personal-ai/image-studio/providers/config ---
+if ($sub_path === 'personal-ai/image-studio/providers/config' && $method === 'POST') {
+    if (!empty($body['fal_api_key']) && trim((string)$body['fal_api_key']) !== '') {
+        set_sys_config($db, 'creative_image_fal_key', trim((string)$body['fal_api_key']));
+    }
+    if (!empty($body['replicate_api_token']) && trim((string)$body['replicate_api_token']) !== '') {
+        set_sys_config($db, 'creative_image_replicate_key', trim((string)$body['replicate_api_token']));
+    }
+    if (!empty($body['stability_api_key']) && trim((string)$body['stability_api_key']) !== '') {
+        set_sys_config($db, 'creative_image_stability_key', trim((string)$body['stability_api_key']));
+    }
+    sync_data_vault($db, $persistent_dir);
+    echo json_encode(["success" => true, "message" => "Creative generation providers updated successfully."]);
+    exit;
+}
+
 // --- GET /api/personal-ai/image-studio/providers/config ---
 if ($sub_path === 'personal-ai/image-studio/providers/config' && $method === 'GET') {
+    $fal_ok = !empty(get_sys_config($db, 'creative_image_fal_key', ''));
+    $rep_ok = !empty(get_sys_config($db, 'creative_image_replicate_key', ''));
+    $stb_ok = !empty(get_sys_config($db, 'creative_image_stability_key', ''));
     echo json_encode([
         "success" => true,
         "active_provider" => "auto",
         "configured_providers" => [
-            "fal_ai" => ["name" => "Fal.ai Flux.1", "configured" => false, "is_active" => false],
-            "replicate" => ["name" => "Replicate BiRefNet", "configured" => false, "is_active" => false],
-            "stability" => ["name" => "Stability AI SD3.5", "configured" => false, "is_active" => false]
+            "fal_ai" => ["name" => "Fal.ai Flux.1", "configured" => $fal_ok, "is_active" => $fal_ok],
+            "replicate" => ["name" => "Replicate BiRefNet", "configured" => $rep_ok, "is_active" => $rep_ok],
+            "stability" => ["name" => "Stability AI SD3.5", "configured" => $stb_ok, "is_active" => $stb_ok]
         ],
         "available_providers" => ["fal_ai", "replicate", "stability", "autonomous_engine"]
     ]);
@@ -2526,15 +2568,39 @@ if ($sub_path === 'personal-ai/video-studio/edit' && $method === 'POST') {
     exit;
 }
 
+// --- POST /api/personal-ai/video-studio/providers/config ---
+if ($sub_path === 'personal-ai/video-studio/providers/config' && $method === 'POST') {
+    if (!empty($body['runway_api_key']) && trim((string)$body['runway_api_key']) !== '') {
+        set_sys_config($db, 'creative_video_runway_key', trim((string)$body['runway_api_key']));
+    }
+    if (!empty($body['kling_api_key']) && trim((string)$body['kling_api_key']) !== '') {
+        set_sys_config($db, 'creative_video_kling_key', trim((string)$body['kling_api_key']));
+    }
+    if (!empty($body['luma_api_key']) && trim((string)$body['luma_api_key']) !== '') {
+        set_sys_config($db, 'creative_video_luma_key', trim((string)$body['luma_api_key']));
+    }
+    if (!empty($body['fal_api_key']) && trim((string)$body['fal_api_key']) !== '') {
+        set_sys_config($db, 'creative_video_fal_key', trim((string)$body['fal_api_key']));
+    }
+    sync_data_vault($db, $persistent_dir);
+    echo json_encode(["success" => true, "message" => "Creative video providers configured successfully."]);
+    exit;
+}
+
 // --- GET /api/personal-ai/video-studio/providers/config ---
 if ($sub_path === 'personal-ai/video-studio/providers/config' && $method === 'GET') {
+    $run_ok = !empty(get_sys_config($db, 'creative_video_runway_key', ''));
+    $klg_ok = !empty(get_sys_config($db, 'creative_video_kling_key', ''));
+    $lum_ok = !empty(get_sys_config($db, 'creative_video_luma_key', ''));
+    $fal_ok = !empty(get_sys_config($db, 'creative_video_fal_key', ''));
     echo json_encode([
         "success" => true,
         "active_provider" => "auto",
         "configured_providers" => [
-            "runway" => ["name" => "Runway Gen-3 Alpha", "configured" => false, "is_active" => false],
-            "kling" => ["name" => "Kling AI Video", "configured" => false, "is_active" => false],
-            "luma" => ["name" => "Luma Dream Machine", "configured" => false, "is_active" => false]
+            "runway" => ["name" => "Runway Gen-3 Alpha", "configured" => $run_ok, "is_active" => $run_ok],
+            "kling" => ["name" => "Kling AI Video", "configured" => $klg_ok, "is_active" => $klg_ok],
+            "luma" => ["name" => "Luma Dream Machine", "configured" => $lum_ok, "is_active" => $lum_ok],
+            "fal" => ["name" => "Fal.ai Video", "configured" => $fal_ok, "is_active" => $fal_ok]
         ],
         "available_providers" => ["runway", "kling", "luma", "fal", "autonomous_engine"]
     ]);

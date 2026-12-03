@@ -23,9 +23,16 @@ export default function PortfolioPage() {
   });
 
   const [pagesData, setPagesData] = useState({});
+  const [mountBackground, setMountBackground] = useState(false);
   const [mountHeavyWidgets, setMountHeavyWidgets] = useState(false);
 
-  // Defer 3D WebGL/video & chat widget until first user interaction so initial load has 0ms blocking
+  // Mount the 3D background immediately after first paint so there is no pop-in flash on scroll/tap
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => setMountBackground(true));
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  // Defer chat widget until first user interaction so initial load stays responsive
   useEffect(() => {
     const activate = () => setMountHeavyWidgets(true);
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
@@ -243,9 +250,9 @@ export default function PortfolioPage() {
   return (
     <div className="relative min-h-screen bg-transparent text-slate-100 selection:bg-blue-600 selection:text-white font-sans flex flex-col justify-between">
       
-      {/* Lightweight immediate backdrop; 3D WebGL canvas mounts after idle */}
-      <div className="fixed inset-0 -z-30 bg-slate-950 pointer-events-none" aria-hidden="true" />
-      {mountHeavyWidgets && (
+      {/* Lightweight immediate backdrop; 3D WebGL canvas mounts smoothly at -z-20 */}
+      <div className="fixed inset-0 -z-30 bg-[#020617] pointer-events-none" aria-hidden="true" />
+      {mountBackground && (
         <Suspense fallback={null}>
           <Tech3DScrolledBackground />
         </Suspense>

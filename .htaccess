@@ -24,6 +24,10 @@
   RewriteCond %{REQUEST_FILENAME} -f
   RewriteRule ^ - [L]
 
+  # 4b. Fallback media assets in frontend/dist/ if not copied to root
+  RewriteCond %{DOCUMENT_ROOT}/frontend/dist/$1 -f
+  RewriteRule ^([^/]+\.(?:mp4|jpg|jpeg|png|webp))$ frontend/dist/$1 [L,NC]
+
   # 5. Allow existing physical directories except /api
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteCond %{REQUEST_URI} !^/api [NC]

@@ -621,7 +621,9 @@ async def save_brain_provider_config(
 ):
     """Saves or updates verified Brain API keys for Groq or Gemini in local database."""
     from app.models import SystemConfig
-    if payload.groq_api_key:
+    from app.config import settings as app_settings
+    from app.api.settings import persist_settings_to_env
+    if payload.groq_api_key and payload.groq_api_key.strip():
         k = payload.groq_api_key.strip()
         res = await db.execute(select(SystemConfig).where(SystemConfig.config_key == "groq_api_key"))
         row = res.scalar_one_or_none()
@@ -629,8 +631,11 @@ async def save_brain_provider_config(
             row.config_value = k
         else:
             db.add(SystemConfig(config_key="groq_api_key", config_value=k, category="AI_KEYS", is_secret=True))
+        app_settings.GROQ_API_KEY = k
+        if not app_settings.WHATSAPP_AI_AGENT_API_KEY:
+            app_settings.WHATSAPP_AI_AGENT_API_KEY = k
 
-    if payload.gemini_api_key:
+    if payload.gemini_api_key and payload.gemini_api_key.strip():
         k = payload.gemini_api_key.strip()
         res = await db.execute(select(SystemConfig).where(SystemConfig.config_key == "gemini_api_key"))
         row = res.scalar_one_or_none()
@@ -638,8 +643,10 @@ async def save_brain_provider_config(
             row.config_value = k
         else:
             db.add(SystemConfig(config_key="gemini_api_key", config_value=k, category="AI_KEYS", is_secret=True))
+        app_settings.GEMINI_API_KEY = k
 
     await db.commit()
+    persist_settings_to_env()
     return {"success": True, "message": "Brain provider configuration updated successfully."}
 
 
