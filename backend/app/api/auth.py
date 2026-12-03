@@ -20,6 +20,7 @@ from app.schemas import (
     ClientRegisterRequest,
     ClientLoginRequest,
     ClientUpdateProfileRequest,
+    ClientSetPasswordRequest,
     AdminRegisterRequest,
     AdminLoginRequest,
     AdminVerifyDeviceRequest,
@@ -34,6 +35,43 @@ router = APIRouter(prefix="/auth", tags=["Authentication & Email Verification"])
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+def _serialize_client_user(customer: CustomerAccount, include_status: bool = False) -> dict:
+    """Serialize a CustomerAccount row for portal API responses."""
+    data = {
+        "id": customer.id,
+        "name": customer.name,
+        "email": customer.email,
+        "company_name": customer.company_name,
+        "phone": customer.phone,
+        "avatar_url": customer.avatar_url,
+        "has_password": bool(customer.password_hash),
+        "role": "client"
+    }
+    if include_status:
+        data["is_verified"] = customer.is_verified
+        data["status"] = customer.status
+    return data
+
+def _extract_client_user_id(authorization: Optional[str]) -> int:
+    """Validate Bearer token for client role and return numeric user id."""
+    token_str = None
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.split("Bearer ", 1)[1].strip()
+    token_payload = decode_auth_token(token_str) if token_str else None
+    if not token_payload or token_payload.get("role") != "client":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or invalid authentication token. Please sign in again."
+        )
+    raw_id = token_payload.get("id") or token_payload.get("sub")
+    try:
+        return int(raw_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token payload."
+        )
 
 # =====================================================================
 # CLIENT PORTAL AUTHENTICATION & CUSTOM EMAIL VERIFICATION
@@ -130,14 +168,7 @@ async def client_verify_email(payload: VerifyCodeRequest, db: AsyncSession = Dep
                 "success": True,
                 "message": "Account already verified. Signed in successfully.",
                 "token": token,
-                "user": {
-                    "id": customer.id,
-                    "name": customer.name,
-                    "email": customer.email,
-                    "company_name": customer.company_name,
-                    "phone": customer.phone,
-                    "role": "client"
-                }
+                "user": _serialize_client_user(customer)
             }
         raise HTTPException(status_code=400, detail="No active verification code found. Please request a new code.")
 
@@ -163,14 +194,7 @@ async def client_verify_email(payload: VerifyCodeRequest, db: AsyncSession = Dep
         "success": True,
         "message": "Email verified successfully! Welcome to your Client Portal.",
         "token": token,
-        "user": {
-            "id": customer.id,
-            "name": customer.name,
-            "email": customer.email,
-            "company_name": customer.company_name,
-            "phone": customer.phone,
-            "role": "client"
-        }
+        "user": _serialize_client_user(customer)
     }
 
 @router.post("/client/resend-code")
@@ -211,10 +235,16 @@ async def client_login(payload: ClientLoginRequest, db: AsyncSession = Depends(g
     res = await db.execute(select(CustomerAccount).where(CustomerAccount.email == email_clean))
     customer = res.scalar_one_or_none()
 
-    if not customer or not customer.password_hash:
+    if not customer:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, 
             detail="Invalid email or password. If you don't have an account, please create one."
+        )
+
+    if not customer.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This Google account does not have a password set yet. Please click 'Continue with Google' to set your password or use 'Forgot password?'."
         )
 
     if not verify_password(customer.password_hash, payload.password):
@@ -256,14 +286,7 @@ async def client_login(payload: ClientLoginRequest, db: AsyncSession = Depends(g
         "success": True,
         "message": "Logged in successfully.",
         "token": token,
-        "user": {
-            "id": customer.id,
-            "name": customer.name,
-            "email": customer.email,
-            "company_name": customer.company_name,
-            "phone": customer.phone,
-            "role": "client"
-        }
+        "user": _serialize_client_user(customer)
     }
 
 @router.post("/client/forgot-password")
@@ -336,42 +359,18 @@ async def client_reset_password(payload: ResetPasswordRequest, db: AsyncSession 
         "success": True,
         "message": "Your password has been successfully reset. You are now logged in.",
         "token": token,
-        "user": {
-            "id": customer.id,
-            "name": customer.name,
-            "email": customer.email,
-            "company_name": customer.company_name,
-            "phone": customer.phone,
-            "role": "client"
-        }
+        "user": _serialize_client_user(customer)
     }
 
 @router.get("/client/me")
 async def client_me(authorization: Optional[str] = Header(None), db: AsyncSession = Depends(get_db)):
     """Returns current authenticated client user."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid authentication token.")
-    
-    token = authorization.split(" ")[1]
-    payload = decode_auth_token(token)
-    if not payload or payload.get("role") != "client":
-        raise HTTPException(status_code=401, detail="Session expired or invalid token.")
-
-    user_id = int(payload["sub"])
+    user_id = _extract_client_user_id(authorization)
     customer = await db.get(CustomerAccount, user_id)
     if not customer:
         raise HTTPException(status_code=404, detail="Customer account not found.")
 
-    return {
-        "id": customer.id,
-        "name": customer.name,
-        "email": customer.email,
-        "company_name": customer.company_name,
-        "phone": customer.phone,
-        "is_verified": customer.is_verified,
-        "status": customer.status,
-        "role": "client"
-    }
+    return _serialize_client_user(customer, include_status=True)
 
 
 # =====================================================================
@@ -843,22 +842,26 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
 
     res = await db.execute(select(CustomerAccount).where(CustomerAccount.email == email_clean))
     customer = res.scalar_one_or_none()
+    is_new_account = False
 
     if customer:
         customer.is_verified = True
         customer.verification_code = None
+        customer.last_login_at = utcnow()
         if (not customer.name or customer.name == "Client") and name_clean:
             customer.name = name_clean
         if picture_clean:
             customer.avatar_url = picture_clean
     else:
         # Create new verified client account with Google
+        is_new_account = True
         customer = CustomerAccount(
             name=name_clean,
             email=email_clean,
             password_hash=None,
             is_verified=True,
             avatar_url=picture_clean,
+            last_login_at=utcnow(),
             status="ACTIVE"
         )
         db.add(customer)
@@ -866,20 +869,61 @@ async def client_google_auth(payload: GoogleAuthRequest, db: AsyncSession = Depe
     await db.commit()
     await db.refresh(customer)
 
+    has_password = bool(customer.password_hash)
+    needs_password = is_new_account or not has_password
     token = create_auth_token(customer.id, "client", customer.email, customer.name)
     return {
         "success": True,
         "token": token,
-        "user": {
-            "id": customer.id,
-            "name": customer.name,
-            "email": customer.email,
-            "company_name": customer.company_name,
-            "phone": customer.phone,
-            "avatar_url": customer.avatar_url,
-            "role": "client"
-        },
-        "message": f"Welcome, {customer.name}! Signed in successfully with Google."
+        "is_new_account": is_new_account,
+        "has_password": has_password,
+        "needs_password": needs_password,
+        "user": _serialize_client_user(customer),
+        "message": (
+            f"Welcome, {customer.name}! Please set a password so you can also sign in using your Gmail and password."
+            if needs_password else
+            f"Welcome, {customer.name}! Signed in successfully with Google."
+        )
+    }
+
+@router.post("/client/set-password")
+async def client_set_password(
+    payload: ClientSetPasswordRequest,
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db)
+):
+    """Establish an initial password for a Google-created client account so Gmail+password login works."""
+    user_id = _extract_client_user_id(authorization)
+    customer = await db.get(CustomerAccount, user_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client account not found.")
+
+    if customer.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A password is already configured for this account. Please sign in or update it from Settings."
+        )
+
+    if not payload.new_password or len(payload.new_password) < 6:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password must be at least 6 characters long.")
+
+    customer.password_hash = hash_password(payload.new_password)
+    customer.is_verified = True
+    customer.last_login_at = utcnow()
+    if payload.company_name is not None and payload.company_name.strip():
+        customer.company_name = payload.company_name.strip()
+    if payload.phone is not None and payload.phone.strip():
+        customer.phone = payload.phone.strip()
+
+    await db.commit()
+    await db.refresh(customer)
+
+    refreshed_token = create_auth_token(customer.id, "client", customer.email, customer.name)
+    return {
+        "success": True,
+        "message": "Password set successfully! You can now sign in anytime using your Gmail and password.",
+        "token": refreshed_token,
+        "user": _serialize_client_user(customer)
     }
 
 @router.post("/client/update-profile")
@@ -889,18 +933,7 @@ async def client_update_profile(
     db: AsyncSession = Depends(get_db)
 ):
     """Updates client name, email, avatar, company, phone, and optional password."""
-    token_str = None
-    if authorization and authorization.startswith("Bearer "):
-        token_str = authorization.split("Bearer ")[1].strip()
-    token_payload = decode_auth_token(token_str) if token_str else None
-
-    if not token_payload or token_payload.get("role") != "client":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid authentication token. Please sign in again."
-        )
-
-    user_id = token_payload.get("id")
+    user_id = _extract_client_user_id(authorization)
     customer = await db.get(CustomerAccount, user_id)
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client account not found.")
@@ -927,7 +960,7 @@ async def client_update_profile(
         if len(payload.new_password) < 6:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New password must be at least 6 characters.")
         if customer.password_hash:
-            if not payload.current_password or not verify_password(payload.current_password, customer.password_hash):
+            if not payload.current_password or not verify_password(customer.password_hash, payload.current_password):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Current password is incorrect. Please re-enter your current password."
@@ -951,15 +984,7 @@ async def client_update_profile(
         "success": True,
         "message": "Your profile and security settings have been updated successfully.",
         "token": refreshed_token,
-        "user": {
-            "id": customer.id,
-            "name": customer.name,
-            "email": customer.email,
-            "company_name": customer.company_name,
-            "phone": customer.phone,
-            "avatar_url": customer.avatar_url,
-            "role": "client"
-        }
+        "user": _serialize_client_user(customer)
     }
 
 @router.post("/client/upload-avatar")
@@ -969,18 +994,7 @@ async def client_upload_avatar(
     db: AsyncSession = Depends(get_db)
 ):
     """Uploads and associates a profile picture with the authenticated client."""
-    token_str = None
-    if authorization and authorization.startswith("Bearer "):
-        token_str = authorization.split("Bearer ")[1].strip()
-    token_payload = decode_auth_token(token_str) if token_str else None
-
-    if not token_payload or token_payload.get("role") != "client":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid authentication token. Please sign in again."
-        )
-
-    user_id = token_payload.get("id")
+    user_id = _extract_client_user_id(authorization)
     customer = await db.get(CustomerAccount, user_id)
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client account not found.")

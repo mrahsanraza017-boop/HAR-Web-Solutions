@@ -49,6 +49,7 @@ import {
   clientResetPassword,
   clientGetMe,
   clientGoogleAuth,
+  clientSetPassword,
   clientUpdateProfile,
   clientUploadAvatar,
   fetchBookedMeetings,
@@ -380,8 +381,10 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     }
   }, [isLoggedIn, onAuthStateChange]);
 
-  // Auth Card Modes: 'login' | 'register' | 'verify' | 'forgot' | 'reset'
+  // Auth Card Modes: 'login' | 'register' | 'verify' | 'forgot' | 'reset' | 'set-password'
   const [authMode, setAuthMode] = useState('login');
+  const [pendingGoogleAuth, setPendingGoogleAuth] = useState(null);
+  const [showGoogleNewPassword, setShowGoogleNewPassword] = useState(false);
 
   // Form Fields
   const [name, setName] = useState('');
@@ -509,6 +512,8 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     setProjects([]);
     setInvoices([]);
     setAuthMode('login');
+    setPendingGoogleAuth(null);
+    setShowGoogleNewPassword(false);
     setPassword('');
     setConfirmPassword('');
     setVerificationCode('');
@@ -887,14 +892,73 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
     try {
       const res = await clientGoogleAuth(googlePayload);
       if (res.success && res.token) {
+        if (res.is_new_account || res.needs_password) {
+          setPendingGoogleAuth({ token: res.token, user: res.user });
+          setEmail(res.user?.email || '');
+          setName(res.user?.name || '');
+          setPassword('');
+          setConfirmPassword('');
+          setShowGoogleNewPassword(false);
+          setAuthMode('set-password');
+          setSuccessMessage(
+            res.message ||
+            'Account created with Google! Set a password below so you can sign in anytime using your Gmail and password.'
+          );
+          return;
+        }
         localStorage.setItem('har_client_token', res.token);
         localStorage.setItem('har_client_user', JSON.stringify(res.user));
+        setPendingGoogleAuth(null);
         setCurrentUser(res.user);
         setIsLoggedIn(true);
         setSuccessMessage(res.message || 'Signed in with Google successfully!');
       }
     } catch (err) {
       setErrorMessage(err.message || 'Google authentication failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 7b. Set Initial Password immediately after creating a new account with Google
+  const handleSetGooglePassword = async (e) => {
+    e.preventDefault();
+    clearMessages();
+    if (!pendingGoogleAuth?.token) {
+      setErrorMessage('Google session expired. Please click Continue with Google again.');
+      setAuthMode('login');
+      return;
+    }
+    if (!password || password.length < 6) {
+      setErrorMessage('Password must be at least 6 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMessage('Passwords do not match. Please verify.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await clientSetPassword(
+        {
+          new_password: password
+        },
+        pendingGoogleAuth.token
+      );
+      if (res.success && res.token) {
+        localStorage.setItem('har_client_token', res.token);
+        localStorage.setItem('har_client_user', JSON.stringify(res.user));
+        setPendingGoogleAuth(null);
+        setCurrentUser(res.user);
+        setIsLoggedIn(true);
+        setPassword('');
+        setConfirmPassword('');
+        setShowGoogleNewPassword(false);
+        setAuthMode('login');
+        setSuccessMessage(res.message || 'Password saved! You can now sign in with your Gmail and password anytime.');
+      }
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to save password. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -1021,6 +1085,8 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                   <Mail className="w-6 h-6 text-cyan-400" />
                 ) : authMode === 'forgot' || authMode === 'reset' ? (
                   <KeyRound className="w-6 h-6 text-orange-400" />
+                ) : authMode === 'set-password' ? (
+                  <KeyRound className="w-6 h-6 text-emerald-400" />
                 ) : (
                   <Lock className="w-6 h-6 text-cyan-400" />
                 )}
@@ -1032,6 +1098,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                 {authMode === 'verify' && 'Verify Your Email'}
                 {authMode === 'forgot' && 'Reset Client Password'}
                 {authMode === 'reset' && 'Set New Password'}
+                {authMode === 'set-password' && 'Set Your Workspace Password'}
               </h3>
               
               <p className="text-xs text-slate-400">
@@ -1040,6 +1107,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                 {authMode === 'verify' && `We sent a 6-digit verification code to ${email}`}
                 {authMode === 'forgot' && 'Enter your email to receive a password reset verification code.'}
                 {authMode === 'reset' && 'Enter the code sent to your email along with your new password.'}
+                {authMode === 'set-password' && 'Create a password so you can log in later with your Gmail and password.'}
               </p>
             </div>
 
@@ -1420,6 +1488,102 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Back to Sign In</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ================= MODE 6: SET PASSWORD AFTER GOOGLE SIGNUP ================= */}
+            {authMode === 'set-password' && (
+              <form onSubmit={handleSetGooglePassword} className="space-y-4">
+                {pendingGoogleAuth?.user && (
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950/80 border border-emerald-500/30">
+                    {pendingGoogleAuth.user.avatar_url ? (
+                      <img
+                        src={pendingGoogleAuth.user.avatar_url}
+                        alt={pendingGoogleAuth.user.name}
+                        className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 flex items-center justify-center text-slate-950 font-black text-sm shrink-0">
+                        {(pendingGoogleAuth.user.name || 'G').charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white truncate">{pendingGoogleAuth.user.name}</p>
+                      <p className="text-[11px] font-mono text-emerald-300 truncate">{pendingGoogleAuth.user.email}</p>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                      Google Verified
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">Create Password</label>
+                  <div className="relative">
+                    <input
+                      type={showGoogleNewPassword ? 'text' : 'password'}
+                      required
+                      autoFocus
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGoogleNewPassword(!showGoogleNewPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                    >
+                      {showGoogleNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">Confirm Password</label>
+                  <input
+                    type={showGoogleNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:opacity-95 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    <>
+                      <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving Password...</span>
+                    </>
+                  ) : (
+                    <span>Save Password & Enter Workspace</span>
+                  )}
+                </button>
+
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingGoogleAuth(null);
+                      setPassword('');
+                      setConfirmPassword('');
+                      setAuthMode('login');
+                      clearMessages();
+                    }}
+                    className="text-xs text-slate-400 hover:text-white flex items-center justify-center gap-1 mx-auto cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Use a different account</span>
                   </button>
                 </div>
               </form>
@@ -2117,7 +2281,7 @@ export default function CustomerPortalSection({ onBookMeeting, onExploreProjects
                       {/* Current Password */}
                       <div>
                         <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Current Password (Leave blank if you authenticated with Google)
+                          Current Password ({currentUser?.has_password === false ? 'Not required — no password set yet' : 'Leave blank if not changing password'})
                         </label>
                         <div className="relative">
                           <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />

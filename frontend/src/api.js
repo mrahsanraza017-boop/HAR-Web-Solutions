@@ -1118,6 +1118,21 @@ export async function clientGoogleAuth(payload) {
   return data;
 }
 
+export async function clientSetPassword(payload, token) {
+  const t = token || localStorage.getItem('har_client_token');
+  const res = await fetch(`${BASE_URL}/auth/client/set-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${t}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Failed to set password');
+  return data;
+}
+
 export async function clientUpdateProfile(payload, token) {
   const t = token || localStorage.getItem('har_client_token');
   const res = await fetch(`${BASE_URL}/auth/client/update-profile`, {

@@ -498,6 +498,11 @@ class ClientUpdateProfileRequest(BaseModel):
     current_password: Optional[str] = None
     new_password: Optional[str] = None
 
+class ClientSetPasswordRequest(BaseModel):
+    new_password: str
+    company_name: Optional[str] = None
+    phone: Optional[str] = None
+
 class AdminRegisterRequest(BaseModel):
     name: str
     email: str
