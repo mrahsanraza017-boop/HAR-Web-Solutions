@@ -26,7 +26,7 @@ export default function PortfolioPage() {
   const [mountBackground, setMountBackground] = useState(false);
   const [mountHeavyWidgets, setMountHeavyWidgets] = useState(false);
 
-  // Mount the 3D background immediately after first paint so there is no pop-in flash on scroll/tap
+  // Mount the lightweight 3D Canvas background immediately after first paint
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setMountBackground(true));
     return () => cancelAnimationFrame(rafId);

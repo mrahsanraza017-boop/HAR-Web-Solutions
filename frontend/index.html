@@ -24,10 +24,11 @@
     <meta name="twitter:description" content="High-speed Website Development from $80, Autonomous AI Agents, AI Chatbots, and 24/7 Voice AI Receptionists." />
     <meta name="twitter:image" content="https://harwebsolutions.site/har-logo.png" />
 
-    <!-- Icons -->
+    <!-- Icons & Preloads -->
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/services-hero-bg.webp" fetchpriority="high" />
 
     <!-- Non-Blocking Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -127,27 +128,27 @@
       }
     </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] antialiased selection:bg-emerald-500 selection:text-white">
+  <body class="bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] antialiased selection:bg-emerald-500 selection:text-white" style="background-color:#020617;color:#f1f5f9;margin:0;">
     <div id="root">
-      <header>
-        <nav aria-label="Main navigation">
-          <a href="/">Home</a>
-          <a href="/services">Services</a>
-          <a href="/projects">Projects</a>
-          <a href="/reviews">Reviews</a>
-          <a href="/about">About</a>
-          <a href="/contact">Contact</a>
-          <a href="/terms">Terms &amp; Privacy</a>
+      <header style="display:flex;align-items:center;justify-content:center;padding:16px 24px;border-bottom:1px solid rgba(30,41,59,0.7);background:rgba(2,6,23,0.92);">
+        <nav aria-label="Main navigation" style="display:flex;gap:18px;font-size:12px;font-weight:600;">
+          <a href="/" style="color:#93c5fd;text-decoration:none;">Home</a>
+          <a href="/services" style="color:#cbd5e1;text-decoration:none;">Services</a>
+          <a href="/projects" style="color:#cbd5e1;text-decoration:none;">Projects</a>
+          <a href="/reviews" style="color:#cbd5e1;text-decoration:none;">Reviews</a>
+          <a href="/about" style="color:#cbd5e1;text-decoration:none;">About</a>
+          <a href="/contact" style="color:#cbd5e1;text-decoration:none;">Contact</a>
+          <a href="/terms" style="color:#cbd5e1;text-decoration:none;">Terms &amp; Privacy</a>
         </nav>
       </header>
-      <main>
-        <h1>HAR Web Solutions — Website Development ($80+) &amp; AI Automation Agency</h1>
-        <p>Founded by Hafiz Ahmad Raza. High-converting Website Development starting from $80, Autonomous AI Agents, AI Chatbots, and 24/7 AI Calling Voice Agents.</p>
+      <main style="max-width:896px;margin:0 auto;padding:56px 24px;text-align:center;">
+        <h1 style="font-size:clamp(2rem,5vw,3.5rem);font-weight:900;line-height:1.12;color:#ffffff;margin:0 0 20px;">HAR Web Solutions — Website Development ($80+) &amp; AI Automation Agency</h1>
+        <p style="font-size:15px;line-height:1.6;color:#cbd5e1;max-width:720px;margin:0 auto;">Founded by Hafiz Ahmad Raza. High-converting Website Development starting from $80, Autonomous AI Agents, AI Chatbots, and 24/7 AI Calling Voice Agents.</p>
       </main>
-      <footer>
-        <a href="/about">About Us</a>
-        <a href="/contact">Contact Us</a>
-        <a href="/terms">Terms of Service &amp; Privacy Policy</a>
+      <footer style="text-align:center;padding:24px;font-size:12px;color:#94a3b8;">
+        <a href="/about" style="color:#94a3b8;margin:0 8px;">About Us</a>
+        <a href="/contact" style="color:#94a3b8;margin:0 8px;">Contact Us</a>
+        <a href="/terms" style="color:#94a3b8;margin:0 8px;">Terms of Service &amp; Privacy Policy</a>
       </footer>
     </div>
     <script type="module" src="/src/main.jsx"></script>

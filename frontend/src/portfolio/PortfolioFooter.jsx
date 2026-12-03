@@ -20,6 +20,7 @@ import {
   Lock
 } from 'lucide-react';
 import { fetchPortfolioSocialLinks } from '../api';
+import harLogoFooter from '../assets/har-logo-nav.webp';
 
 export default function PortfolioFooter({ pagesData, onNavigate }) {
   const [socials, setSocials] = useState([]);
@@ -65,17 +66,13 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
               title={`${globalContent.business_name || 'HAR Web Solutions'} - Home`}
             >
               <img
-                src="/har-logo.png"
+                src={harLogoFooter}
                 alt={`${globalContent.business_name || 'HAR Web Solutions'} Logo`}
-                width="160"
+                width="186"
                 height="48"
                 loading="lazy"
                 decoding="async"
                 className="h-11 sm:h-12 w-auto object-contain drop-shadow-[0_2px_16px_rgba(37,99,235,0.35)]"
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.src = '/src/assets/har-logo.png';
-                }}
               />
             </button>
 

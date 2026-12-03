@@ -96,15 +96,16 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
       {/* 1. Cinematic 3D Services Background Image */}
       <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
         <img 
-          src="/services-hero-bg.jpg" 
+          src="/services-hero-bg.webp" 
           alt="" 
-          width="1920"
-          height="1080"
+          width="1280"
+          height="714"
+          fetchPriority="high"
           decoding="async"
           className="w-full h-full object-cover object-center scale-105 opacity-25 mix-blend-screen transition-all duration-1000"
           onError={(e) => {
             e.target.onerror = null;
-            e.target.src = '/src/assets/services-hero-bg.jpg';
+            e.target.src = '/services-hero-bg.jpg';
           }}
         />
         {/* Translucent gradients allowing the 3D background animation to shine through clearly */}
@@ -112,9 +113,15 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
         <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/70 via-transparent to-[#020617]/70" />
       </div>
 
-      {/* 2. Ambient Lighting Lights */}
-      <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[220px] sm:w-[700px] sm:h-[450px] bg-gradient-to-tr from-blue-600/20 via-indigo-600/15 to-orange-500/10 rounded-full blur-[90px] sm:blur-[140px] pointer-events-none -z-10" />
-      <div className="absolute top-1/2 right-10 w-48 h-48 sm:w-80 sm:h-80 bg-orange-500/10 rounded-full blur-[80px] sm:blur-[120px] pointer-events-none -z-10" />
+      {/* 2. Ambient Lighting Lights (GPU-friendly radial gradients, zero Gaussian blur pass) */}
+      <div
+        className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[280px] sm:w-[820px] sm:h-[560px] rounded-full pointer-events-none -z-10"
+        style={{ background: 'radial-gradient(ellipse at center, rgba(37, 99, 235, 0.22) 0%, rgba(79, 70, 229, 0.12) 42%, rgba(249, 115, 22, 0.05) 68%, transparent 75%)' }}
+      />
+      <div
+        className="absolute top-1/2 right-10 w-64 h-64 sm:w-[420px] sm:h-[420px] rounded-full pointer-events-none -z-10"
+        style={{ background: 'radial-gradient(circle, rgba(249, 115, 22, 0.14) 0%, transparent 70%)' }}
+      />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         
@@ -215,9 +222,9 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
                   </span>
                 </div>
 
-                <h3 className="text-2xl sm:text-3xl font-black text-white">
+                <h2 className="text-2xl sm:text-3xl font-black text-white">
                   {services[activeTab].name}
-                </h3>
+                </h2>
 
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                   {services[activeTab].desc}
@@ -270,9 +277,9 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
                         <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
                           <SrvIcon className="w-4 h-4 text-orange-400" />
                         </div>
-                        <h4 className="text-xs font-bold text-white leading-tight">
+                        <h3 className="text-xs font-bold text-white leading-tight">
                           {s.name}
-                        </h4>
+                        </h3>
                       </div>
                       <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
                         <span className="font-mono text-orange-400 font-bold">Active</span>

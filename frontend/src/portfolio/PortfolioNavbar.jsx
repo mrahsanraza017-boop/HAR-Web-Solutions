@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import harLogo from '../assets/har-logo.png';
+import harLogo from '../assets/har-logo-nav.webp';
 import { 
   Calendar, 
   Menu, 
@@ -75,7 +75,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
           <img
             src={harLogo}
             alt="HAR Web Solutions Logo"
-            width="180"
+            width="217"
             height="56"
             decoding="async"
             className="h-10 sm:h-12 md:h-13 lg:h-14 w-auto object-contain drop-shadow-[0_2px_16px_rgba(37,99,235,0.35)]"
@@ -83,7 +83,7 @@ export default function PortfolioNavbar({ currentPage, onNavigate }) {
         </button>
 
         {/* 2. CENTER: Button-like Header displaying ALL Pages */}
-        <nav aria-label="Main navigation" className="hidden lg:flex items-center p-1.5 rounded-full bg-white/95 backdrop-blur-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 shrink-0">
+        <nav aria-label="Main navigation" className="hidden lg:flex items-center p-1.5 rounded-full bg-white/95 border border-slate-200/90 shadow-xl shadow-slate-900/10 shrink-0">
           {navLinks.map((link) => {
             const isActive = currentPage === link.id;
             return (
