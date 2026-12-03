@@ -70,13 +70,13 @@ export async function safeJson(res) {
   // Safely parse JSON
   try {
     const data = JSON.parse(text);
-    if (!res.ok) {
+    if (!res.ok || data?.error === true) {
       throw new Error(data.detail || data.message || data.error || `Request failed with code ${res.status}`);
     }
     return data;
   } catch (parseErr) {
-    if (!res.ok) {
-      throw new Error(text || `Request failed with code ${res.status}`);
+    if (!res.ok || (parseErr.message && parseErr.message.includes('Database'))) {
+      throw new Error(parseErr.message || text || `Request failed with code ${res.status}`);
     }
     return text;
   }

@@ -1117,26 +1117,26 @@ try {
         active_brain VARCHAR(50) DEFAULT 'auto',
         is_pinned BOOLEAN DEFAULT 0,
         is_archived BOOLEAN DEFAULT 0,
-        system_directive TEXT,
+        system_directive $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        $pk,
         conversation_id VARCHAR(50) NOT NULL,
         role VARCHAR(20) NOT NULL,
-        content TEXT NOT NULL,
+        content $txt NOT NULL,
         provider_used VARCHAR(100),
         model_name VARCHAR(100),
-        audio_url TEXT,
+        audio_url $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_memories (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        key VARCHAR(100) UNIQUE NOT NULL,
-        value TEXT NOT NULL,
+        $pk,
+        `key` VARCHAR(100) UNIQUE NOT NULL,
+        `value` $txt NOT NULL,
         category VARCHAR(50) DEFAULT 'directive',
         is_active BOOLEAN DEFAULT 1,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1147,12 +1147,12 @@ try {
         conversation_id VARCHAR(50),
         filename VARCHAR(255) NOT NULL,
         file_type VARCHAR(50) DEFAULT 'document',
-        file_size INTEGER DEFAULT 0,
+        file_size INT DEFAULT 0,
         mime_type VARCHAR(100),
-        storage_path TEXT,
-        preview_url TEXT,
-        analysis_summary TEXT,
-        extracted_text TEXT,
+        storage_path $txt,
+        preview_url $txt,
+        analysis_summary $txt,
+        extracted_text $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
@@ -1162,8 +1162,8 @@ try {
         filename VARCHAR(255) NOT NULL,
         folder_name VARCHAR(100) DEFAULT 'Documents',
         mime_type VARCHAR(100),
-        file_size INTEGER DEFAULT 0,
-        web_view_link TEXT,
+        file_size INT DEFAULT 0,
+        web_view_link $txt,
         is_temporary BOOLEAN DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -1171,12 +1171,12 @@ try {
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_image_projects (
         id VARCHAR(50) PRIMARY KEY,
         title VARCHAR(255) NOT NULL,
-        width INTEGER DEFAULT 1080,
-        height INTEGER DEFAULT 1080,
+        width INT DEFAULT 1080,
+        height INT DEFAULT 1080,
         aspect_ratio VARCHAR(20) DEFAULT '1:1',
         background_color VARCHAR(20) DEFAULT '#0f172a',
-        layers_json TEXT DEFAULT '[]',
-        settings_json TEXT DEFAULT '{}',
+        layers_json $txt,
+        settings_json $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -1187,8 +1187,8 @@ try {
         file_type VARCHAR(50) DEFAULT 'document',
         format VARCHAR(20) DEFAULT 'pdf',
         category VARCHAR(100) DEFAULT 'General',
-        content TEXT DEFAULT '',
-        metadata_json TEXT DEFAULT '{}',
+        content $txt,
+        metadata_json $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -1196,12 +1196,12 @@ try {
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_workflows (
         id VARCHAR(50) PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
-        description TEXT,
+        description $txt,
         category VARCHAR(100) DEFAULT 'Client Operations',
         trigger_type VARCHAR(50) DEFAULT 'manual',
         cron_schedule VARCHAR(50),
         is_active BOOLEAN DEFAULT 1,
-        steps_json TEXT DEFAULT '[]',
+        steps_json $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -1210,56 +1210,56 @@ try {
         id VARCHAR(50) PRIMARY KEY,
         workflow_id VARCHAR(50) NOT NULL,
         status VARCHAR(50) DEFAULT 'success',
-        logs_json TEXT DEFAULT '[]',
+        logs_json $txt,
         started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         completed_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_image_generations (
         id VARCHAR(50) PRIMARY KEY,
-        user_prompt TEXT NOT NULL,
-        enhanced_prompt TEXT,
+        user_prompt $txt NOT NULL,
+        enhanced_prompt $txt,
         style VARCHAR(50) DEFAULT 'photorealistic',
         aspect_ratio VARCHAR(20) DEFAULT '1:1',
         dimensions VARCHAR(50) DEFAULT '1024x1024',
-        num_variations INTEGER DEFAULT 1,
+        num_variations INT DEFAULT 1,
         provider_used VARCHAR(100) DEFAULT 'Flux.1 Neural AI Engine',
         model_used VARCHAR(100) DEFAULT 'flux-schnell-ultra',
-        generated_urls_json TEXT NOT NULL,
+        generated_urls_json $txt NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_image_edits (
         id VARCHAR(50) PRIMARY KEY,
-        original_image_url TEXT NOT NULL,
+        original_image_url $txt NOT NULL,
         operation VARCHAR(50) NOT NULL,
-        result_image_url TEXT NOT NULL,
+        result_image_url $txt NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_video_projects (
         id VARCHAR(50) PRIMARY KEY,
         title VARCHAR(255) NOT NULL,
-        user_prompt TEXT NOT NULL,
-        target_duration_seconds INTEGER DEFAULT 15,
-        actual_duration_seconds INTEGER DEFAULT 15,
+        user_prompt $txt NOT NULL,
+        target_duration_seconds INT DEFAULT 15,
+        actual_duration_seconds INT DEFAULT 15,
         aspect_ratio VARCHAR(20) DEFAULT '16:9',
         resolution VARCHAR(20) DEFAULT '1080p',
         style VARCHAR(50) DEFAULT 'cinematic',
         status VARCHAR(50) DEFAULT 'completed',
-        final_video_url TEXT NOT NULL,
+        final_video_url $txt NOT NULL,
         provider_used VARCHAR(100) DEFAULT 'Autonomous Cinema Engine',
         model_used VARCHAR(100) DEFAULT 'Groq Screenplay + Cinematic Neural Engine',
-        script_json TEXT,
-        clips_json TEXT,
+        script_json $txt,
+        clips_json $txt,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_video_edits (
         id VARCHAR(50) PRIMARY KEY,
-        source_video_url TEXT NOT NULL,
+        source_video_url $txt NOT NULL,
         operation VARCHAR(50) NOT NULL,
-        result_video_url TEXT NOT NULL,
+        result_video_url $txt NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
@@ -1274,7 +1274,7 @@ try {
             VALUES ('$init_conv_id', 'assistant', 'Assalamu Alaikum Hafiz Ahmad Raza! Your private Personal AI Assistant & Executive Creative Studio is fully online and sovereignly connected. How may I direct your business and creative workflows today?', 'Groq Cloud Brain', 'openai/gpt-oss-20b')");
     }
 
-    // High-Durability Self-Healing: Rehydrate SQLite tables from persistent vault if empty
+    // High-Durability Self-Healing: Rehydrate SQLite/MySQL tables from persistent vault if empty
     auto_rehydrate_vault_if_needed($db, $persistent_dir);
     // Keep JSON vault and backup snapshot synchronized
     sync_data_vault($db, $persistent_dir);
@@ -1282,8 +1282,10 @@ try {
     sync_persistent_uploads_to_public($persistent_dir);
 
 } catch (Exception $e) {
+    http_response_code(500);
     echo json_encode([
         "error" => true,
+        "detail" => "Database initialization error: " . $e->getMessage(),
         "message" => "Database connection error: " . $e->getMessage()
     ]);
     exit;
@@ -1971,17 +1973,18 @@ if (preg_match('#^personal-ai/conversations/([a-zA-Z0-9_\-]+)$#', $sub_path, $ma
 // --- PATCH /api/personal-ai/conversations/{id} ---
 if (preg_match('#^personal-ai/conversations/([a-zA-Z0-9_\-]+)$#', $sub_path, $matches) && $method === 'PATCH') {
     $conv_id = $matches[1];
+    $now = date('Y-m-d H:i:s');
     if (isset($body['title'])) {
-        $stmt = $db->prepare("UPDATE personal_ai_conversations SET title = :t, updated_at = datetime('now') WHERE id = :id");
-        $stmt->execute([':t' => $body['title'], ':id' => $conv_id]);
+        $stmt = $db->prepare("UPDATE personal_ai_conversations SET title = :t, updated_at = :now WHERE id = :id");
+        $stmt->execute([':t' => $body['title'], ':now' => $now, ':id' => $conv_id]);
     }
     if (isset($body['is_pinned'])) {
-        $stmt = $db->prepare("UPDATE personal_ai_conversations SET is_pinned = :p, updated_at = datetime('now') WHERE id = :id");
-        $stmt->execute([':p' => $body['is_pinned'] ? 1 : 0, ':id' => $conv_id]);
+        $stmt = $db->prepare("UPDATE personal_ai_conversations SET is_pinned = :p, updated_at = :now WHERE id = :id");
+        $stmt->execute([':p' => $body['is_pinned'] ? 1 : 0, ':now' => $now, ':id' => $conv_id]);
     }
     if (isset($body['is_archived'])) {
-        $stmt = $db->prepare("UPDATE personal_ai_conversations SET is_archived = :a, updated_at = datetime('now') WHERE id = :id");
-        $stmt->execute([':a' => $body['is_archived'] ? 1 : 0, ':id' => $conv_id]);
+        $stmt = $db->prepare("UPDATE personal_ai_conversations SET is_archived = :a, updated_at = :now WHERE id = :id");
+        $stmt->execute([':a' => $body['is_archived'] ? 1 : 0, ':now' => $now, ':id' => $conv_id]);
     }
     echo json_encode(["success" => true, "message" => "Conversation updated."]);
     exit;
@@ -2084,7 +2087,8 @@ if ($sub_path === 'personal-ai/chat' && $method === 'POST') {
     $a_stmt->execute([':cid' => $conv_id, ':cnt' => $ai_reply, ':model' => $model]);
 
     // Update conversation timestamp
-    $db->exec("UPDATE personal_ai_conversations SET updated_at = datetime('now') WHERE id = '$conv_id'");
+    $upd_conv = $db->prepare("UPDATE personal_ai_conversations SET updated_at = :now WHERE id = :cid");
+    $upd_conv->execute([':now' => date('Y-m-d H:i:s'), ':cid' => $conv_id]);
 
     echo json_encode([
         "success" => true,
@@ -2805,10 +2809,14 @@ if ($sub_path === 'personal-ai/memory' && $method === 'GET') {
                 ["storage_root", "HAR-PERSONAL-AI (Google Drive)", "preference"]
             ];
             foreach ($default_memories as $dm) {
-                $ins = $db->prepare("INSERT OR IGNORE INTO personal_ai_memories (key, value, category) VALUES (?, ?, ?)");
-                $ins->execute($dm);
+                $chk_m = $db->prepare("SELECT id FROM personal_ai_memories WHERE `key` = ? LIMIT 1");
+                $chk_m->execute([$dm[0]]);
+                if (!$chk_m->fetchColumn()) {
+                    $ins = $db->prepare("INSERT INTO personal_ai_memories (`key`, `value`, category) VALUES (?, ?, ?)");
+                    $ins->execute($dm);
+                }
             }
-            $stmt = $db->query("SELECT * FROM personal_ai_memories WHERE is_active = 1 ORDER BY category, key");
+            $stmt = $db->query("SELECT * FROM personal_ai_memories WHERE is_active = 1 ORDER BY category, `key`");
             $mems = $stmt->fetchAll() ?: [];
         }
         echo json_encode(["success" => true, "memories" => $mems]);
@@ -2826,12 +2834,14 @@ if ($sub_path === 'personal-ai/memory' && $method === 'POST') {
 
     if (!empty($key)) {
         $now = date('Y-m-d H:i:s');
-        if ($db_driver === 'mysql') {
-            $stmt = $db->prepare("INSERT INTO personal_ai_memories (`key`, `value`, category, updated_at) VALUES (:k, :v, :c, :now) ON DUPLICATE KEY UPDATE `value` = :v2, category = :c2, updated_at = :now2");
-            $stmt->execute([':k' => $key, ':v' => $val, ':c' => $cat, ':now' => $now, ':v2' => $val, ':c2' => $cat, ':now2' => $now]);
+        $chk_m = $db->prepare("SELECT id FROM personal_ai_memories WHERE `key` = :k LIMIT 1");
+        $chk_m->execute([':k' => $key]);
+        if ($chk_m->fetchColumn()) {
+            $stmt = $db->prepare("UPDATE personal_ai_memories SET `value` = :v, category = :c, updated_at = :now WHERE `key` = :k");
+            $stmt->execute([':v' => $val, ':c' => $cat, ':now' => $now, ':k' => $key]);
         } else {
-            $stmt = $db->prepare("INSERT INTO personal_ai_memories (key, value, category, updated_at) VALUES (:k, :v, :c, :now) ON CONFLICT(key) DO UPDATE SET value = excluded.value, category = excluded.category, updated_at = :now2");
-            $stmt->execute([':k' => $key, ':v' => $val, ':c' => $cat, ':now' => $now, ':now2' => $now]);
+            $stmt = $db->prepare("INSERT INTO personal_ai_memories (`key`, `value`, category, updated_at) VALUES (:k, :v, :c, :now)");
+            $stmt->execute([':k' => $key, ':v' => $val, ':c' => $cat, ':now' => $now]);
         }
     }
     echo json_encode(["success" => true, "message" => "Memory item saved."]);
@@ -2841,7 +2851,7 @@ if ($sub_path === 'personal-ai/memory' && $method === 'POST') {
 // --- DELETE /api/personal-ai/memory/{key} ---
 if (preg_match('#^personal-ai/memory/([a-zA-Z0-9_\-]+)$#', $sub_path, $matches) && $method === 'DELETE') {
     $key = $matches[1];
-    $stmt = $db->prepare("DELETE FROM personal_ai_memories WHERE key = :k");
+    $stmt = $db->prepare("DELETE FROM personal_ai_memories WHERE `key` = :k");
     $stmt->execute([':k' => $key]);
     echo json_encode(["success" => true, "message" => "Memory item deleted."]);
     exit;
@@ -3259,7 +3269,7 @@ if (preg_match('#^portfolio/services/([0-9]+)$#', $sub_path, $matches)) {
                 is_popular = :pop, 
                 badge = :badge, 
                 is_active = :act,
-                updated_at = datetime('now')
+                updated_at = :now
                 WHERE id = :id");
             $stmt->execute([
                 ':sid' => $body['service_id'] ?? 'web_development',
@@ -3274,6 +3284,7 @@ if (preg_match('#^portfolio/services/([0-9]+)$#', $sub_path, $matches)) {
                 ':pop' => !empty($body['is_popular']) ? 1 : 0,
                 ':badge' => $body['badge'] ?? null,
                 ':act' => isset($body['is_active']) ? (!empty($body['is_active']) ? 1 : 0) : 1,
+                ':now' => date('Y-m-d H:i:s'),
                 ':id' => $id
             ]);
             echo json_encode(["success" => true, "id" => $id, "message" => "Package updated successfully"]);
@@ -3984,8 +3995,8 @@ if ($sub_path === 'auth/client/verify-email' && $method === 'POST') {
     }
 
     // Mark verified
-    $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, verification_code_expires_at = NULL, last_login_at = datetime('now') WHERE id = :id");
-    $u_stmt->execute([':id' => $customer['id']]);
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, verification_code_expires_at = NULL, last_login_at = :now WHERE id = :id");
+    $u_stmt->execute([':now' => date('Y-m-d H:i:s'), ':id' => $customer['id']]);
     sync_data_vault($db, $persistent_dir);
 
     $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
@@ -4095,7 +4106,8 @@ if ($sub_path === 'auth/client/login' && $method === 'POST') {
     }
 
     try {
-        $db->exec("UPDATE customer_accounts SET last_login_at = datetime('now') WHERE id = " . (int)$customer['id']);
+        $u_login = $db->prepare("UPDATE customer_accounts SET last_login_at = :now WHERE id = :id");
+        $u_login->execute([':now' => date('Y-m-d H:i:s'), ':id' => (int)$customer['id']]);
         sync_data_vault($db, $persistent_dir);
     } catch (Exception $e) {}
 
@@ -4179,8 +4191,8 @@ if ($sub_path === 'auth/client/reset-password' && $method === 'POST') {
     }
 
     $pw_hash = password_hash($new_password, PASSWORD_DEFAULT);
-    $u_stmt = $db->prepare("UPDATE customer_accounts SET password_hash = :p, reset_code = NULL, reset_code_expires_at = NULL, is_verified = 1, last_login_at = datetime('now') WHERE id = :id");
-    $u_stmt->execute([':p' => $pw_hash, ':id' => $customer['id']]);
+    $u_stmt = $db->prepare("UPDATE customer_accounts SET password_hash = :p, reset_code = NULL, reset_code_expires_at = NULL, is_verified = 1, last_login_at = :now WHERE id = :id");
+    $u_stmt->execute([':p' => $pw_hash, ':now' => date('Y-m-d H:i:s'), ':id' => $customer['id']]);
     sync_data_vault($db, $persistent_dir);
 
     $token = create_client_auth_token($customer['id'], $customer['email'], $customer['name'], $customer['company_name'] ?? null, $customer['phone'] ?? null, $customer['avatar_url'] ?? null);
@@ -4300,8 +4312,8 @@ if ($sub_path === 'auth/client/google' && $method === 'POST') {
 
     if ($customer) {
         $customer_avatar = !empty($picture) ? $picture : ($customer['avatar_url'] ?? null);
-        $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, last_login_at = datetime('now'), avatar_url = :av WHERE id = :id");
-        $u_stmt->execute([':av' => $customer_avatar, ':id' => $customer['id']]);
+        $u_stmt = $db->prepare("UPDATE customer_accounts SET is_verified = 1, verification_code = NULL, last_login_at = :now, avatar_url = :av WHERE id = :id");
+        $u_stmt->execute([':now' => date('Y-m-d H:i:s'), ':av' => $customer_avatar, ':id' => $customer['id']]);
         $customer_id = (int)$customer['id'];
         $customer_name = $customer['name'] ?: $name;
         $company_name = $customer['company_name'] ?? null;
@@ -4775,10 +4787,11 @@ if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/clien
     }
 
     try {
+        $now = date('Y-m-d H:i:s');
         $stmt = $db->prepare("
             INSERT INTO client_projects 
             (customer_name, customer_email, customer_phone, company_name, project_title, services_selected, requirements, logo_url, attachment_files, external_links, timeline, budget, status, lead_architect, created_at, updated_at)
-            VALUES (:cn, :ce, :cp, :co, :pt, :ss, :rq, :lu, :af, :el, :tl, 'To Be Quoted', 'UNDER_REVIEW', 'Hafiz Ahmad Raza', datetime('now'), datetime('now'))
+            VALUES (:cn, :ce, :cp, :co, :pt, :ss, :rq, :lu, :af, :el, :tl, 'To Be Quoted', 'UNDER_REVIEW', 'Hafiz Ahmad Raza', :ca, :ua)
         ");
         $stmt->execute([
             ':cn' => $cust_name,
@@ -4791,7 +4804,9 @@ if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/clien
             ':lu' => $logo_url ?: null,
             ':af' => json_encode(array_values($attachment_files)),
             ':el' => $external_links ? (is_array($external_links) ? json_encode($external_links) : $external_links) : null,
-            ':tl' => $timeline ?: 'Standard (1-2 Weeks)'
+            ':tl' => $timeline ?: 'Standard (1-2 Weeks)',
+            ':ca' => $now,
+            ':ua' => $now
         ]);
         $new_id = (int)$db->lastInsertId();
 
