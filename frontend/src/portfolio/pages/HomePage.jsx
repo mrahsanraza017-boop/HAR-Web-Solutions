@@ -390,7 +390,7 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
             <div className="lg:col-span-4 flex justify-center">
               <div className="relative w-52 h-52 sm:w-60 sm:h-60 rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-orange-500 p-[2px] shadow-2xl shadow-blue-500/20 overflow-hidden group">
                 <img
-                  src="/founder-portrait.jpg"
+                  src="/founder-portrait.webp"
                   alt="Hafiz Ahmad Raza - Founder & Chief AI Solutions Architect"
                   width="240"
                   height="240"
@@ -399,7 +399,7 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
                   className="w-full h-full object-cover object-top rounded-3xl transition-transform duration-500 group-hover:scale-105"
                   onError={(e) => {
                     e.target.onerror = null;
-                    e.target.src = '/founder-photo.jpg';
+                    e.target.src = '/founder-portrait.jpg';
                   }}
                 />
                 <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent rounded-b-3xl text-center">
