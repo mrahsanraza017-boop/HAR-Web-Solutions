@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Settings as SettingsIcon, Key, Shield, Clock, Check, Save, MessageSquare, Bot, Zap, Sparkles, RefreshCw, User, Calendar, Video, Briefcase, Globe, Eye, EyeOff, ExternalLink, Copy, Mail, Send } from 'lucide-react';
-import { fetchSettings, updateSettings, testGroqKey, fetchGroqModels, testWhatsAppAgentKey, testSmtpConnection } from '../api';
+import { Settings as SettingsIcon, Key, Shield, Clock, Check, Save, MessageSquare, Bot, Zap, Sparkles, RefreshCw, User, Calendar, Video, Briefcase, Globe, Eye, EyeOff, ExternalLink, Copy, Mail, Send, Database } from 'lucide-react';
+import { fetchSettings, updateSettings, testGroqKey, fetchGroqModels, testWhatsAppAgentKey, testSmtpConnection, testSupabaseConnection } from '../api';
 
 export default function SettingsPage() {
   const [current, setCurrent] = useState(null);
@@ -63,6 +63,14 @@ export default function SettingsPage() {
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [smtpTestResult, setSmtpTestResult] = useState(null);
 
+  // Supabase Cloud & Postgres Connection State
+  const [supabaseUrl, setSupabaseUrl] = useState('https://vwcyffwwyzktjfojjzit.supabase.co');
+  const [supabasePublishableKey, setSupabasePublishableKey] = useState('sb_publishable_s1GRHapYcOIP80DSj1GxHg_TX_OGp7n');
+  const [supabaseSecretKey, setSupabaseSecretKey] = useState('');
+  const [databaseUrlInput, setDatabaseUrlInput] = useState('');
+  const [testingSupabase, setTestingSupabase] = useState(false);
+  const [supabaseTestResult, setSupabaseTestResult] = useState(null);
+
   useEffect(() => {
     fetchSettings().then(data => {
       setCurrent(data);
@@ -96,6 +104,8 @@ export default function SettingsPage() {
       if (data.smtp_user) setSmtpUser(data.smtp_user);
       if (data.smtp_from) setSmtpFrom(data.smtp_from);
       if (data.smtp_tls !== undefined) setSmtpTls(data.smtp_tls);
+      if (data.supabase_url) setSupabaseUrl(data.supabase_url);
+      if (data.supabase_publishable_key) setSupabasePublishableKey(data.supabase_publishable_key);
     }).catch(console.error);
   }, []);
 
@@ -227,6 +237,10 @@ export default function SettingsPage() {
       if (ownerAvailability.trim()) payload.owner_availability = ownerAvailability.trim();
       if (googleMeetLink.trim()) payload.google_meet_default_link = googleMeetLink.trim();
       if (googleClientIdInput !== undefined) payload.google_client_id = googleClientIdInput.trim();
+      if (supabaseUrl.trim()) payload.supabase_url = supabaseUrl.trim();
+      if (supabasePublishableKey.trim()) payload.supabase_publishable_key = supabasePublishableKey.trim();
+      if (supabaseSecretKey.trim()) payload.supabase_secret_key = supabaseSecretKey.trim();
+      if (databaseUrlInput.trim()) payload.database_url = databaseUrlInput.trim();
 
       const saveRes = await updateSettings(payload);
       setSavedSuccess(true);
@@ -247,6 +261,8 @@ export default function SettingsPage() {
       setWaGatewayKey('');
       setWaAgentKey('');
       setSmtpPassword('');
+      setSupabaseSecretKey('');
+      setDatabaseUrlInput('');
     } catch (err) {
       setSaveError(err.message || 'Failed to save settings');
       alert('Error updating settings: ' + err.message);
@@ -354,6 +370,120 @@ export default function SettingsPage() {
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Supabase Cloud & Storage Configuration */}
+        <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+              <h2 className="text-xs font-bold uppercase text-slate-300 tracking-wider flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-400" /> Supabase Project & Storage
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Connects PostgreSQL database persistence, Storage buckets (avatars &amp; project uploads), and the frontend Supabase SDK.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${current?.database_backend === 'postgresql' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}`}>
+                {current?.database_backend === 'postgresql' ? 'Postgres Active' : 'SQLite + Cloud SDK'}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  setTestingSupabase(true);
+                  setSupabaseTestResult(null);
+                  try {
+                    const res = await testSupabaseConnection({
+                      supabase_url: supabaseUrl.trim() || undefined,
+                      supabase_publishable_key: supabasePublishableKey.trim() || undefined,
+                      supabase_secret_key: supabaseSecretKey.trim() || undefined,
+                      database_url: databaseUrlInput.trim() || undefined,
+                    });
+                    setSupabaseTestResult(res);
+                  } catch (err) {
+                    setSupabaseTestResult({ success: false, messages: [err.message || 'Connection test failed'] });
+                  } finally {
+                    setTestingSupabase(false);
+                  }
+                }}
+                disabled={testingSupabase}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${testingSupabase ? 'animate-spin' : ''}`} />
+                {testingSupabase ? 'Testing...' : 'Test Supabase'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Supabase Project URL</label>
+              <input
+                type="text"
+                value={supabaseUrl}
+                onChange={(e) => setSupabaseUrl(e.target.value)}
+                placeholder="https://vwcyffwwyzktjfojjzit.supabase.co"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Supabase Publishable Key (Frontend SDK)</label>
+              <input
+                type="text"
+                value={supabasePublishableKey}
+                onChange={(e) => setSupabasePublishableKey(e.target.value)}
+                placeholder="sb_publishable_..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-300">Supabase Secret Key (Storage / REST)</label>
+                {current?.supabase_secret_key_configured ? (
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded font-mono">Configured</span>
+                ) : (
+                  <span className="text-[10px] text-slate-500">Optional for Storage buckets</span>
+                )}
+              </div>
+              <input
+                type="password"
+                value={supabaseSecretKey}
+                onChange={(e) => setSupabaseSecretKey(e.target.value)}
+                placeholder={current?.supabase_secret_key_configured ? current.supabase_secret_key_masked : 'sb_secret_... (from Supabase Settings -> API Keys)'}
+                autoComplete="new-password"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-300">PostgreSQL Connection URI (`DATABASE_URL`)</label>
+                {current?.database_url_configured ? (
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded font-mono">Postgres Set</span>
+                ) : (
+                  <span className="text-[10px] text-amber-400">Paste URI from Supabase Connect modal</span>
+                )}
+              </div>
+              <input
+                type="password"
+                value={databaseUrlInput}
+                onChange={(e) => setDatabaseUrlInput(e.target.value)}
+                placeholder={current?.database_url_configured ? current.database_url_masked : 'postgresql://postgres.vwcyffwwyzktjfojjzit:[PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres'}
+                autoComplete="new-password"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+              />
+            </div>
+          </div>
+
+          {supabaseTestResult && (
+            <div className={`p-3 rounded-xl border text-xs space-y-1 ${supabaseTestResult.success ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-amber-950/40 border-amber-500/40 text-amber-200'}`}>
+              {(supabaseTestResult.messages || []).map((msg, idx) => (
+                <div key={idx}>• {msg}</div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* GROQ AI Chatbot for WhatsApp Automation */}

@@ -5,8 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database import get_db
 from app.models import SystemConfig
-from app.config import settings
+from app.config import settings, normalize_database_url
 from app.schemas import SettingsUpdate
+from app.services.supabase_storage import normalize_supabase_url, test_supabase_connection
 from app.services.research_agent import research_agent
 from app.services.groq_service import (
     test_groq_connection,
@@ -32,6 +33,8 @@ SECRET_CONFIG_KEYS = {
     "whatsapp_gateway_key",
     "smtp_password",
     "auth_secret_key",
+    "supabase_secret_key",
+    "database_url",
 }
 
 
@@ -103,6 +106,14 @@ def _build_settings_response() -> dict:
         "smtp_configured": bool(settings.SMTP_HOST and settings.SMTP_USER),
         "auth_secret_key_configured": bool(settings.AUTH_SECRET_KEY),
         "auth_secret_key_masked": mask_key(settings.AUTH_SECRET_KEY),
+        "supabase_url": normalize_supabase_url(settings.SUPABASE_URL),
+        "supabase_publishable_key": settings.SUPABASE_PUBLISHABLE_KEY or "",
+        "supabase_secret_key_configured": bool(settings.SUPABASE_SECRET_KEY),
+        "supabase_secret_key_masked": mask_key(settings.SUPABASE_SECRET_KEY),
+        "supabase_configured": bool(settings.SUPABASE_URL and settings.SUPABASE_PUBLISHABLE_KEY),
+        "database_url_configured": bool(settings.DATABASE_URL and settings.DATABASE_URL.startswith("postgresql")),
+        "database_url_masked": mask_key(settings.DATABASE_URL) if (settings.DATABASE_URL or "").startswith("postgresql") else "sqlite (local)",
+        "database_backend": "postgresql" if (settings.DATABASE_URL or "").startswith("postgresql") else "sqlite",
     }
 
 
@@ -151,6 +162,11 @@ def persist_settings_to_env():
         f"SMTP_PASSWORD={settings.SMTP_PASSWORD or ''}",
         f"SMTP_FROM={settings.SMTP_FROM or ''}",
         f"SMTP_TLS={'true' if settings.SMTP_TLS else 'false'}",
+        f"SUPABASE_URL={normalize_supabase_url(settings.SUPABASE_URL)}",
+        f"SUPABASE_PUBLISHABLE_KEY={settings.SUPABASE_PUBLISHABLE_KEY or ''}",
+        f"SUPABASE_SECRET_KEY={settings.SUPABASE_SECRET_KEY or ''}",
+        f"SUPABASE_STORAGE_BUCKET_AVATARS={settings.SUPABASE_STORAGE_BUCKET_AVATARS}",
+        f"SUPABASE_STORAGE_BUCKET_PROJECTS={settings.SUPABASE_STORAGE_BUCKET_PROJECTS}",
     ]
     content = "\n".join(lines) + "\n"
     for target in [PROJECT_ROOT / ".env", BACKEND_DIR / ".env"]:
@@ -203,13 +219,16 @@ async def load_settings_from_db(db: AsyncSession):
         "smtp_user": "SMTP_USER",
         "smtp_password": "SMTP_PASSWORD",
         "smtp_from": "SMTP_FROM",
+        "supabase_url": "SUPABASE_URL",
+        "supabase_publishable_key": "SUPABASE_PUBLISHABLE_KEY",
+        "supabase_secret_key": "SUPABASE_SECRET_KEY",
     }
 
     for k, attr in str_attr_map.items():
         if k not in cfg_map or cfg_map[k] is None:
             continue
         val = str(cfg_map[k]).strip()
-        if k in SECRET_CONFIG_KEYS or k in {"groq_model", "verification_strictness", "whatsapp_provider", "business_name", "business_owner", "owner_titles", "owner_availability", "google_meet_default_link"}:
+        if k in SECRET_CONFIG_KEYS or k in {"groq_model", "verification_strictness", "whatsapp_provider", "business_name", "business_owner", "owner_titles", "owner_availability", "google_meet_default_link", "supabase_url", "supabase_publishable_key"}:
             if val:
                 setattr(settings, attr, val)
         else:
@@ -343,6 +362,16 @@ async def update_settings(payload: SettingsUpdate, db: AsyncSession = Depends(ge
         settings.SMTP_TLS = payload.smtp_tls
     if payload.auth_secret_key is not None and payload.auth_secret_key.strip():
         settings.AUTH_SECRET_KEY = payload.auth_secret_key.strip()
+    if payload.supabase_url is not None and payload.supabase_url.strip():
+        settings.SUPABASE_URL = normalize_supabase_url(payload.supabase_url)
+    if payload.supabase_publishable_key is not None and payload.supabase_publishable_key.strip():
+        settings.SUPABASE_PUBLISHABLE_KEY = payload.supabase_publishable_key.strip()
+    if payload.supabase_secret_key is not None and payload.supabase_secret_key.strip():
+        settings.SUPABASE_SECRET_KEY = payload.supabase_secret_key.strip()
+    if payload.database_url is not None and payload.database_url.strip():
+        normalized_db = normalize_database_url(payload.database_url)
+        if normalized_db:
+            settings.DATABASE_URL = normalized_db
 
     config_mappings = {
         "google_maps_api_key": settings.GOOGLE_MAPS_API_KEY or "",
@@ -381,6 +410,9 @@ async def update_settings(payload: SettingsUpdate, db: AsyncSession = Depends(ge
         "smtp_password": settings.SMTP_PASSWORD or "",
         "smtp_from": settings.SMTP_FROM or "",
         "smtp_tls": str(settings.SMTP_TLS),
+        "supabase_url": normalize_supabase_url(settings.SUPABASE_URL),
+        "supabase_publishable_key": settings.SUPABASE_PUBLISHABLE_KEY or "",
+        "supabase_secret_key": settings.SUPABASE_SECRET_KEY or "",
     }
 
     try:
@@ -476,3 +508,15 @@ async def test_smtp_endpoint(payload: SettingsUpdate, db: AsyncSession = Depends
         is_admin=True,
     )
     return res
+
+
+@router.post("/test-supabase")
+async def test_supabase_endpoint(payload: SettingsUpdate, db: AsyncSession = Depends(get_db)):
+    """Test Supabase REST API, Storage bucket access, and optional PostgreSQL connection."""
+    await load_settings_from_db(db)
+    return await test_supabase_connection(
+        supabase_url=payload.supabase_url or settings.SUPABASE_URL,
+        publishable_key=payload.supabase_publishable_key or settings.SUPABASE_PUBLISHABLE_KEY,
+        secret_key=payload.supabase_secret_key or settings.SUPABASE_SECRET_KEY,
+        database_url=payload.database_url or settings.DATABASE_URL,
+    )

@@ -1,9 +1,33 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import os
 
+DEFAULT_SUPABASE_URL = "https://vwcyffwwyzktjfojjzit.supabase.co"
+DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_s1GRHapYcOIP80DSj1GxHg_TX_OGp7n"
+
+def normalize_database_url(raw_url: Optional[str]) -> str:
+    """Normalizes PostgreSQL connection strings (e.g. Supabase URI) for SQLAlchemy asyncpg."""
+    url = (raw_url or "").strip()
+    if not url:
+        return ""
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://") and "+asyncpg" not in url.split("://", 1)[0]:
+        url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        if parts.query:
+            filtered = [
+                (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                if k.lower() not in {"sslmode", "pgbouncer", "supa", "channel_binding"}
+            ]
+            url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
+    return url
+
 def _resolve_default_db_url() -> str:
-    env_url = os.getenv("DATABASE_URL")
+    env_url = normalize_database_url(os.getenv("DATABASE_URL"))
     if env_url:
         return env_url
     candidates = [
@@ -23,6 +47,13 @@ class Settings(BaseSettings):
     
     # Database
     DATABASE_URL: str = _resolve_default_db_url()
+
+    # Supabase Cloud Project & Storage
+    SUPABASE_URL: Optional[str] = DEFAULT_SUPABASE_URL
+    SUPABASE_PUBLISHABLE_KEY: Optional[str] = DEFAULT_SUPABASE_PUBLISHABLE_KEY
+    SUPABASE_SECRET_KEY: Optional[str] = None
+    SUPABASE_STORAGE_BUCKET_AVATARS: str = "avatars"
+    SUPABASE_STORAGE_BUCKET_PROJECTS: str = "client-projects"
     
     # Discovery & Verification API Keys (Optional - fallbacks provided)
     GOOGLE_MAPS_API_KEY: Optional[str] = None

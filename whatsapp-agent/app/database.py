@@ -1,21 +1,51 @@
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 from app.config import settings
 
+
+def normalize_database_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        filtered = [
+            (key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+            if key.lower() not in {"sslmode", "pgbouncer", "supa", "channel_binding"}
+        ]
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment)
+        )
+    return url
+
+
 # Ensure sqlite directory exists
-db_url = settings.DATABASE_URL
+db_url = normalize_database_url(settings.DATABASE_URL)
+is_sqlite = db_url.startswith("sqlite")
+is_postgres = db_url.startswith("postgresql")
 if db_url.startswith("sqlite+aiosqlite:///"):
     db_path = db_url.replace("sqlite+aiosqlite:///", "")
     dir_path = os.path.dirname(os.path.abspath(db_path))
     if dir_path and not os.path.exists(dir_path):
         os.makedirs(dir_path, exist_ok=True)
 
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine_kwargs = {"echo": False, "future": True}
+if is_postgres:
+    if "supabase" in db_url.lower():
+        connect_args["ssl"] = "require"
+    if ":6543" in db_url or "pooler.supabase.com" in db_url.lower():
+        connect_args["statement_cache_size"] = 0
+    engine_kwargs["pool_pre_ping"] = True
+
 engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=False,
-    future=True,
-    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+    db_url,
+    connect_args=connect_args,
+    **engine_kwargs
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -35,9 +65,12 @@ async def get_db():
             await session.close()
 
 async def init_db():
-    """Initializes all tables for whatsapp_agent.db asynchronously."""
+    """Initializes all WhatsApp agent tables asynchronously."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        if not is_sqlite:
+            return
 
         def migrate_wa_columns(sync_conn):
             cursor = sync_conn.connection.cursor()

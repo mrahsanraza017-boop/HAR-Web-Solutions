@@ -152,6 +152,44 @@ DEFAULT_MIN_SCORE=40
 INCLUDE_SOCIAL_ONLY=true
 ```
 
+### Connect Supabase PostgreSQL and migrate existing data
+
+The app's current sign-in remains unchanged; client accounts and other app data
+continue to use the existing backend authentication. The backend uses SQLite
+until `DATABASE_URL` is set to a Supabase PostgreSQL connection URI.
+
+1. In the Admin Settings page, open **Supabase Project & Storage**. Enter your
+   Supabase project URL, publishable key, and PostgreSQL connection URI from the
+   Supabase dashboard's **Connect** dialog. Keep the database password and any
+   secret key in this local settings form or a server-side `.env` file; never
+   put them in frontend variables or source control.
+2. Select **Test Supabase** and save the settings. Stop both the primary app
+   and WhatsApp agent before continuing. The database engines are initialized
+   at startup, so a restart is required to use the newly configured database.
+3. Before starting the app against Supabase for the first time, run this from
+   the repository root to copy both project databases (`leads.db` and
+   `whatsapp_agent.db`) into the configured PostgreSQL database:
+
+   ```bash
+   python backend/scripts/migrate_sqlite_to_supabase.py --source leads.db
+   ```
+
+   The migration creates the app schema and copies every table from both
+   databases in foreign-key order, including existing client accounts, legacy
+   app tables, WhatsApp leads, messages, and consent records. It does not modify
+   either SQLite source, and it stops if a source column is absent from the
+   current app schema or if any destination app table already contains rows.
+   Back up both SQLite files first.
+4. Put the same `DATABASE_URL` in `whatsapp-agent/.env` as in the backend
+   `.env` files so the independent WhatsApp service also uses Supabase after
+   restart. Start both services again. Existing sign-in stays on the app's
+   current authentication flow.
+
+Supabase Storage is optional and separate from the database switch. To enable
+server-side uploads, set `SUPABASE_SECRET_KEY` only in the backend environment
+and create the configured buckets (`avatars` and `client-projects`) with the
+access policies your app needs.
+
 ---
 
 ## 🗄️ Database Schema

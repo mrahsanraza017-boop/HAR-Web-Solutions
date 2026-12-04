@@ -44,6 +44,7 @@ from app.services.whatsapp_dispatcher import (
 from app.services.ai_image_analyzer import ai_image_analyzer
 from app.services.ai_file_analyzer import ai_file_analyzer
 from app.services.email_service import send_project_creation_notifications
+from app.services.supabase_storage import upload_to_supabase_storage
 
 logger = logging.getLogger("portfolio_api")
 router = APIRouter(prefix="/portfolio", tags=["Portfolio & HAR Web Solutions"])
@@ -680,37 +681,52 @@ async def create_client_project(
     except Exception:
         parsed_services = [s.strip() for s in services_selected.split(",") if s.strip()]
 
-    # 2. Handle logo file if provided (important for Web Development)
+    # 2. Handle logo file if provided (Supabase Storage with local fallback)
     logo_url = None
     if logo_file and logo_file.filename:
         raw_name = os.path.basename(logo_file.filename)
         ext = os.path.splitext(raw_name)[1] or ".png"
         safe_logo_name = f"logo_{uuid.uuid4().hex[:12]}{ext}"
-        logo_path = logos_dir / safe_logo_name
         content = await logo_file.read()
         if content:
-            with open(logo_path, "wb") as f:
-                f.write(content)
-            logo_url = f"/uploads/client_projects/logos/{safe_logo_name}"
+            logo_url = await upload_to_supabase_storage(
+                bucket=settings.SUPABASE_STORAGE_BUCKET_PROJECTS,
+                object_path=f"logos/{safe_logo_name}",
+                content=content,
+                content_type=logo_file.content_type or "image/png",
+            )
+            if not logo_url:
+                logo_path = logos_dir / safe_logo_name
+                with open(logo_path, "wb") as f:
+                    f.write(content)
+                logo_url = f"/uploads/client_projects/logos/{safe_logo_name}"
 
-    # 3. Handle optional attachments (Files, Images, Videos)
+    # 3. Handle optional attachments (Supabase Storage with local fallback)
     saved_attachments = []
     if attachments:
         for att in attachments:
             if att and att.filename:
                 raw_filename = os.path.basename(att.filename)
-                ext = os.path.splitext(raw_filename)[1]
                 safe_att_name = f"att_{uuid.uuid4().hex[:8]}_{raw_filename}"
-                att_path = attachments_dir / safe_att_name
                 content = await att.read()
                 if content:
-                    with open(att_path, "wb") as f:
-                        f.write(content)
+                    att_type = att.content_type or "application/octet-stream"
+                    att_url = await upload_to_supabase_storage(
+                        bucket=settings.SUPABASE_STORAGE_BUCKET_PROJECTS,
+                        object_path=f"attachments/{safe_att_name}",
+                        content=content,
+                        content_type=att_type,
+                    )
+                    if not att_url:
+                        att_path = attachments_dir / safe_att_name
+                        with open(att_path, "wb") as f:
+                            f.write(content)
+                        att_url = f"/uploads/client_projects/attachments/{safe_att_name}"
                     saved_attachments.append({
                         "name": raw_filename,
-                        "url": f"/uploads/client_projects/attachments/{safe_att_name}",
+                        "url": att_url,
                         "size": len(content),
-                        "type": att.content_type or "application/octet-stream"
+                        "type": att_type
                     })
 
     # 4. Resolve project title if empty

@@ -819,12 +819,18 @@ async def verify_google_identity(payload: GoogleAuthRequest) -> dict:
 
 @router.get("/config")
 async def get_auth_public_config(db: AsyncSession = Depends(get_db)):
-    """Returns public authentication parameters such as Google Client ID."""
+    """Returns public authentication and Supabase client configuration."""
     from app.api.settings import load_settings_from_db
+    from app.services.supabase_storage import normalize_supabase_url
     await load_settings_from_db(db)
+    supabase_url = normalize_supabase_url(settings.SUPABASE_URL)
+    supabase_pub = settings.SUPABASE_PUBLISHABLE_KEY or ""
     return {
         "google_client_id": settings.GOOGLE_CLIENT_ID or "",
-        "google_enabled": True
+        "google_enabled": True,
+        "supabase_url": supabase_url,
+        "supabase_publishable_key": supabase_pub,
+        "supabase_configured": bool(supabase_url and supabase_pub),
     }
 
 @router.post("/client/google")
@@ -1006,17 +1012,25 @@ async def client_upload_avatar(
     if ext not in ["jpg", "jpeg", "png", "webp", "gif"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid image file extension.")
 
-    import os
-    upload_dir = os.path.join(os.getcwd(), "uploads", "avatars")
-    os.makedirs(upload_dir, exist_ok=True)
-    filename = f"avatar_{customer.id}_{int(datetime.now().timestamp())}.{ext}"
-    file_path = os.path.join(upload_dir, filename)
-
     content = await avatar.read()
-    with open(file_path, "wb") as f:
-        f.write(content)
+    from app.services.supabase_storage import upload_to_supabase_storage
 
-    avatar_url = f"/uploads/avatars/{filename}"
+    filename = f"avatar_{customer.id}_{int(datetime.now().timestamp())}.{ext}"
+    avatar_url = await upload_to_supabase_storage(
+        bucket=settings.SUPABASE_STORAGE_BUCKET_AVATARS,
+        object_path=f"client/{filename}",
+        content=content,
+        content_type=avatar.content_type or f"image/{'jpeg' if ext == 'jpg' else ext}",
+    )
+
+    if not avatar_url:
+        import os
+        upload_dir = os.path.join(os.getcwd(), "uploads", "avatars")
+        os.makedirs(upload_dir, exist_ok=True)
+        file_path = os.path.join(upload_dir, filename)
+        with open(file_path, "wb") as f:
+            f.write(content)
+        avatar_url = f"/uploads/avatars/{filename}"
     customer.avatar_url = avatar_url
     await db.commit()
     await db.refresh(customer)

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import init_db
+from app.database import init_db, engine
 from app.api.prospects import router as prospects_router
 from app.api.research import router as research_router
 from app.api.stats import router as stats_router
@@ -40,7 +40,10 @@ async def lifespan(app: FastAPI):
             await load_settings_from_db(session)
     except Exception as e:
         print("Admin/settings startup sync notice:", e)
-    yield
+    try:
+        yield
+    finally:
+        await engine.dispose()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

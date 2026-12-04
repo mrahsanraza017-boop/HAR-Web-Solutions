@@ -1,6 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List, Optional
-import os
 
 class Settings(BaseSettings):
     SERVICE_NAME: str = "WhatsApp AI Automation Agent"

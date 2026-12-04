@@ -37,8 +37,8 @@ class Business(Base):
     # WhatsApp Automation & Outreach
     # Values: UNVERIFIED, INVALID_PHONE, LANDLINE_FIXED, WHATSAPP_VERIFIED, MESSAGE_QUEUED, MESSAGE_SENT, MESSAGE_FAILED, OPT_OUT
     whatsapp_status = Column(String(50), default="UNVERIFIED", index=True)
-    whatsapp_verified_at = Column(DateTime, nullable=True)
-    whatsapp_last_contacted_at = Column(DateTime, nullable=True)
+    whatsapp_verified_at = Column(DateTime(timezone=True), nullable=True)
+    whatsapp_last_contacted_at = Column(DateTime(timezone=True), nullable=True)
     whatsapp_message_history = Column(Text, nullable=True)  # JSON list of outgoing message logs
     whatsapp_error = Column(String(500), nullable=True)
     
@@ -68,7 +68,7 @@ class Business(Base):
     website_status = Column(String(50), nullable=False, index=True, default="UNCERTAIN")
     verification_strictness = Column(String(50), default="strict")
     is_verified = Column(Boolean, default=False)
-    verification_timestamp = Column(DateTime, nullable=True)
+    verification_timestamp = Column(DateTime(timezone=True), nullable=True)
     
     # Lead Qualification (0-100)
     lead_score = Column(Integer, default=0, index=True)
@@ -82,8 +82,8 @@ class Business(Base):
     opportunity_dossier = Column(Text, nullable=True)  # Full JSON object
     
     # Timestamps
-    created_at = Column(DateTime, default=utcnow, index=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     
     # Relationships
     evidence = relationship("VerificationEvidence", back_populates="business", cascade="all, delete-orphan")
@@ -103,7 +103,7 @@ class VerificationEvidence(Base):
     source_url = Column(String(1000), nullable=True)
     finding = Column(Text, nullable=False)
     verification_result = Column(String(50), nullable=False)  # CONFIRMED_ABSENT, CONFIRMED_SOCIAL, CONFIRMED_ACTIVE_WEBSITE, UNCERTAIN
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     business = relationship("Business", back_populates="evidence")
 
@@ -139,8 +139,8 @@ class ResearchJob(Base):
     current_activity = Column(String(255), nullable=True)
     
     # Timestamps & Error
-    start_time = Column(DateTime, default=utcnow)
-    end_time = Column(DateTime, nullable=True)
+    start_time = Column(DateTime(timezone=True), default=utcnow)
+    end_time = Column(DateTime(timezone=True), nullable=True)
     error_message = Column(Text, nullable=True)
 
 class ResearchArea(Base):
@@ -152,7 +152,7 @@ class ResearchArea(Base):
     category_id = Column(String(100), nullable=False, index=True)
     status = Column(String(50), default="PENDING")  # PENDING, IN_PROGRESS, COMPLETED
     results_found = Column(Integer, default=0)
-    last_searched_at = Column(DateTime, nullable=True)
+    last_searched_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index("idx_area_unique", "country_code", "city", "category_id", unique=True),
@@ -165,7 +165,7 @@ class ResearchLog(Base):
     job_id = Column(Integer, nullable=True, index=True)
     level = Column(String(20), default="INFO")  # INFO, SUCCESS, WARNING, ERROR
     message = Column(Text, nullable=False)
-    timestamp = Column(DateTime, default=utcnow, index=True)
+    timestamp = Column(DateTime(timezone=True), default=utcnow, index=True)
 
 # -------------------------------------------------------------
 # HAR Web Solutions: Portfolio & Commercial Services Ecosystem
@@ -187,8 +187,8 @@ class ServicePackage(Base):
     is_popular = Column(Boolean, default=False)
     badge = Column(String(100), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 class PortfolioProject(Base):
     __tablename__ = "portfolio_projects"
@@ -205,7 +205,7 @@ class PortfolioProject(Base):
     tech_stack = Column(Text, nullable=False)  # JSON list
     metrics = Column(String(255), nullable=True)
     is_featured = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class ClientReview(Base):
     __tablename__ = "client_reviews"
@@ -219,7 +219,7 @@ class ClientReview(Base):
     review_text = Column(Text, nullable=False)
     verified_buyer = Column(Boolean, default=True)
     project_url = Column(String(500), nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class SocialLink(Base):
     __tablename__ = "social_links"
@@ -231,7 +231,7 @@ class SocialLink(Base):
     icon_name = Column(String(50), default="Globe")
     is_active = Column(Boolean, default=True)
     display_order = Column(Integer, default=0)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class CustomerAccount(Base):
     __tablename__ = "customer_accounts"
@@ -246,13 +246,13 @@ class CustomerAccount(Base):
     status = Column(String(50), default="ACTIVE")  # ACTIVE, PROSPECT, VIP
     is_verified = Column(Boolean, default=False)
     verification_code = Column(String(20), nullable=True)
-    verification_code_expires_at = Column(DateTime, nullable=True)
+    verification_code_expires_at = Column(DateTime(timezone=True), nullable=True)
     reset_code = Column(String(20), nullable=True)
-    reset_code_expires_at = Column(DateTime, nullable=True)
-    last_login_at = Column(DateTime, nullable=True)
+    reset_code_expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
     avatar_url = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class ClientProject(Base):
     __tablename__ = "client_projects"
@@ -272,8 +272,8 @@ class ClientProject(Base):
     budget = Column(String(100), nullable=True)
     status = Column(String(50), default="Under Review") # Under Review, Active Sprint, In Progress, QA & Review, Completed
     lead_architect = Column(String(150), default="Hafiz Ahmad Raza")
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 class AdminUser(Base):
     __tablename__ = "admin_users"
@@ -285,11 +285,11 @@ class AdminUser(Base):
     role = Column(String(50), default="OWNER")  # OWNER, ADMIN
     is_verified = Column(Boolean, default=False)
     verification_code = Column(String(20), nullable=True)
-    verification_code_expires_at = Column(DateTime, nullable=True)
+    verification_code_expires_at = Column(DateTime(timezone=True), nullable=True)
     reset_code = Column(String(20), nullable=True)
-    reset_code_expires_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
-    last_login_at = Column(DateTime, nullable=True)
+    reset_code_expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
 
 class AdminTrustedDevice(Base):
     __tablename__ = "admin_trusted_devices"
@@ -302,9 +302,9 @@ class AdminTrustedDevice(Base):
     user_agent = Column(Text, nullable=True)
     is_verified = Column(Boolean, default=False)
     verification_code = Column(String(20), nullable=True)
-    verification_code_expires_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
-    last_used_at = Column(DateTime, default=utcnow)
+    verification_code_expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_used_at = Column(DateTime(timezone=True), default=utcnow)
 
 class MeetingBooking(Base):
     __tablename__ = "meeting_bookings"
@@ -319,7 +319,7 @@ class MeetingBooking(Base):
     google_meet_url = Column(String(500), nullable=True)
     status = Column(String(50), default="CONFIRMED")  # CONFIRMED, COMPLETED, CANCELLED
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class PageContent(Base):
     __tablename__ = "page_contents"
@@ -329,7 +329,7 @@ class PageContent(Base):
     title = Column(String(255), nullable=True)
     subtitle = Column(String(500), nullable=True)
     content_json = Column(Text, nullable=False) # JSON dict containing all editable fields for this page
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
@@ -341,8 +341,8 @@ class ChatSession(Base):
     lead_id = Column(Integer, ForeignKey("businesses.id"), nullable=True)
     visitor_name = Column(String(150), default="Visitor")
     language = Column(String(20), default="en")
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     messages = relationship("ChatMessage", back_populates="session", cascade="all, delete-orphan", order_by="ChatMessage.id")
 
@@ -359,7 +359,7 @@ class ChatMessage(Base):
     model_used = Column(String(100), nullable=True)
     detected_language = Column(String(20), default="en")
     suggest_meeting = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     session = relationship("ChatSession", back_populates="messages")
 
@@ -371,7 +371,7 @@ class SystemConfig(Base):
     config_value = Column(Text, nullable=True)
     category = Column(String(50), default="GENERAL") # 'API_KEYS', 'BUSINESS', 'AI', 'EMAIL'
     is_secret = Column(Boolean, default=False)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 # =====================================================================
@@ -384,8 +384,8 @@ class PersonalAIConversation(Base):
 
     id = Column(String(100), primary_key=True, index=True) # e.g. 'pconv_xxxx'
     title = Column(String(255), default="New Workspace Chat")
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     is_pinned = Column(Boolean, default=False)
     is_archived = Column(Boolean, default=False)
     active_brain = Column(String(50), default="auto") # 'gemini' | 'groq' | 'auto'
@@ -412,7 +412,7 @@ class PersonalAIMessage(Base):
     is_voice = Column(Boolean, default=False)
     audio_url = Column(Text, nullable=True)
     tool_calls = Column(Text, nullable=True) # JSON array of tool decisions/executions
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     conversation = relationship("PersonalAIConversation", back_populates="messages")
 
@@ -425,7 +425,7 @@ class PersonalAIMemory(Base):
     value = Column(Text, nullable=False)
     category = Column(String(50), default="directive") # 'directive' | 'preference' | 'project_context' | 'owner_profile'
     is_active = Column(Boolean, default=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIProviderSetting(Base):
@@ -440,8 +440,8 @@ class PersonalAIProviderSetting(Base):
     api_key_encrypted = Column(Text, nullable=True)
     config_json = Column(Text, nullable=True) # JSON containing additional parameters
     usage_count = Column(Integer, default=0)
-    last_used_at = Column(DateTime, nullable=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIFile(Base):
@@ -457,7 +457,7 @@ class PersonalAIFile(Base):
     preview_url = Column(Text, nullable=True)
     analysis_summary = Column(Text, nullable=True)
     extracted_text = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class PersonalAIStorageConfig(Base):
@@ -472,7 +472,7 @@ class PersonalAIStorageConfig(Base):
     client_secret = Column(String(255), nullable=True)
     access_token = Column(Text, nullable=True)
     refresh_token = Column(Text, nullable=True)
-    token_expiry = Column(DateTime, nullable=True)
+    token_expiry = Column(DateTime(timezone=True), nullable=True)
     is_connected = Column(Boolean, default=False)
     storage_total_bytes = Column(BigInteger, default=16106127360) # 15 GB default
     storage_used_bytes = Column(BigInteger, default=0)
@@ -480,8 +480,8 @@ class PersonalAIStorageConfig(Base):
     retention_days_raw = Column(Integer, default=365) # Retention for Raw-Recordings
     alert_80_notified = Column(Boolean, default=False)
     alert_90_notified = Column(Boolean, default=False)
-    last_synced_at = Column(DateTime, nullable=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIStoredAsset(Base):
@@ -501,10 +501,10 @@ class PersonalAIStoredAsset(Base):
     is_temporary = Column(Boolean, default=False)
     is_pinned = Column(Boolean, default=False)
     is_archived = Column(Boolean, default=False)
-    retention_expires_at = Column(DateTime, nullable=True)
+    retention_expires_at = Column(DateTime(timezone=True), nullable=True)
     metadata_json = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIImageGeneration(Base):
@@ -523,7 +523,7 @@ class PersonalAIImageGeneration(Base):
     reference_file_ids_json = Column(Text, nullable=True) # JSON list of reference image IDs
     generated_urls_json = Column(Text, nullable=False) # JSON list of saved image URLs
     storage_asset_ids_json = Column(Text, nullable=True) # JSON list of stored asset IDs in HAR-PERSONAL-AI/Images
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class PersonalAIImageEdit(Base):
@@ -535,7 +535,7 @@ class PersonalAIImageEdit(Base):
     parameters_json = Column(Text, nullable=True)
     result_image_url = Column(Text, nullable=False)
     storage_asset_id = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class PersonalAIVideoProject(Base):
@@ -562,8 +562,8 @@ class PersonalAIVideoProject(Base):
     background_music_url = Column(Text, nullable=True)
     subtitles_vtt = Column(Text, nullable=True)
     
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIVideoEdit(Base):
@@ -576,7 +576,7 @@ class PersonalAIVideoEdit(Base):
     parameters_json = Column(Text, nullable=True)
     result_video_url = Column(Text, nullable=False)
     storage_asset_id = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class PersonalAIImageProject(Base):
@@ -605,8 +605,8 @@ class PersonalAIImageProject(Base):
     exported_url = Column(Text, nullable=True)
     storage_asset_id = Column(String(100), nullable=True)
     
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIGeneratedFile(Base):
@@ -640,8 +640,8 @@ class PersonalAIGeneratedFile(Base):
     ai_model_used = Column(String(100), nullable=True)
     template_id = Column(String(100), nullable=True)
     
-    created_at = Column(DateTime, default=utcnow, index=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIWorkflow(Base):
@@ -663,12 +663,12 @@ class PersonalAIWorkflow(Base):
     # Ordered step definitions: [{ id, name, action_type, provider, prompt, params, depends_on }]
     steps_json = Column(Text, nullable=False, default="[]")
     
-    last_run_at = Column(DateTime, nullable=True)
+    last_run_at = Column(DateTime(timezone=True), nullable=True)
     last_run_status = Column(String(50), default="IDLE") # 'IDLE' | 'RUNNING' | 'SUCCESS' | 'FAILED'
     total_runs_count = Column(Integer, default=0)
     
-    created_at = Column(DateTime, default=utcnow, index=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class PersonalAIWorkflowRun(Base):
@@ -693,8 +693,8 @@ class PersonalAIWorkflowRun(Base):
     ai_execution_summary = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     
-    started_at = Column(DateTime, default=utcnow, index=True)
-    completed_at = Column(DateTime, nullable=True)
+    started_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
     duration_seconds = Column(Float, nullable=True)
 
 

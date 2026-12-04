@@ -1302,6 +1302,17 @@ export async function testSmtpConnection(payload) {
   return data;
 }
 
+export async function testSupabaseConnection(payload = {}) {
+  const res = await fetch(`${BASE_URL}/settings/test-supabase`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || data.message || 'Supabase connection test failed');
+  return data;
+}
+
 // =====================================================================
 // PRIVATE PERSONAL AI ASSISTANT & CREATIVE STUDIO (PHASE 1 - 10)
 // Strictly Isolated from Public Website Client AI

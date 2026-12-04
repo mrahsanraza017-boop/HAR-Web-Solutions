@@ -129,6 +129,87 @@ if (!file_exists($db_file) || filesize($db_file) === 0) {
 /**
  * Synchronize database records to persistent JSON vaults and Google Drive cloud backup snapshot
  */
+function get_supabase_url(PDO $db): string {
+    $url = trim(get_sys_config($db, 'supabase_url', '') ?: get_environment_config('SUPABASE_URL') ?: 'https://vwcyffwwyzktjfojjzit.supabase.co');
+    $url = rtrim($url, '/');
+    if ($url !== '' && strpos($url, 'http://') !== 0 && strpos($url, 'https://') !== 0) {
+        $url = 'https://' . $url;
+    }
+    return $url;
+}
+
+function get_supabase_publishable_key(PDO $db): string {
+    return trim(get_sys_config($db, 'supabase_publishable_key', '') ?: get_environment_config('SUPABASE_PUBLISHABLE_KEY') ?: 'sb_publishable_s1GRHapYcOIP80DSj1GxHg_TX_OGp7n');
+}
+
+function get_supabase_secret_key(PDO $db): string {
+    return trim(get_sys_config($db, 'supabase_secret_key', '') ?: get_environment_config('SUPABASE_SECRET_KEY') ?: '');
+}
+
+function supabase_storage_upload(PDO $db, string $bucket, string $object_path, string $local_file, string $mime_type = 'application/octet-stream'): ?string {
+    $base_url = get_supabase_url($db);
+    $secret = get_supabase_secret_key($db);
+    if ($base_url === '' || $secret === '' || !function_exists('curl_init') || !file_exists($local_file)) {
+        return null;
+    }
+    $bytes = @file_get_contents($local_file);
+    if ($bytes === false || $bytes === '') {
+        return null;
+    }
+    $parts = array_values(array_filter(explode('/', ltrim($object_path, '/')), fn($p) => $p !== ''));
+    $encoded_path = implode('/', array_map('rawurlencode', $parts));
+    $endpoint = $base_url . '/storage/v1/object/' . rawurlencode($bucket) . '/' . $encoded_path;
+
+    $ch = curl_init($endpoint);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $bytes,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $secret,
+            'apikey: ' . $secret,
+            'Content-Type: ' . ($mime_type ?: 'application/octet-stream'),
+            'x-upsert: true',
+        ],
+    ]);
+    curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code >= 200 && $code < 300) {
+        return $base_url . '/storage/v1/object/public/' . rawurlencode($bucket) . '/' . $encoded_path;
+    }
+    return null;
+}
+
+function supabase_rest_upsert(PDO $db, string $table, array $rows, string $on_conflict = 'id'): void {
+    $base_url = get_supabase_url($db);
+    $secret = get_supabase_secret_key($db);
+    if ($base_url === '' || $secret === '' || empty($rows) || !function_exists('curl_init')) {
+        return;
+    }
+    $endpoint = $base_url . '/rest/v1/' . rawurlencode($table) . '?on_conflict=' . rawurlencode($on_conflict);
+    $payload = json_encode(array_values($rows), JSON_UNESCAPED_SLASHES);
+    if ($payload === false) return;
+
+    $ch = curl_init($endpoint);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $secret,
+            'apikey: ' . $secret,
+            'Content-Type: application/json',
+            'Prefer: resolution=merge-duplicates,return=minimal',
+        ],
+    ]);
+    curl_exec($ch);
+    curl_close($ch);
+}
+
 function sync_data_vault(PDO $db, string $persistent_dir) {
     try {
         $vault_dir = $persistent_dir . '/vault';
@@ -228,6 +309,13 @@ function sync_data_vault(PDO $db, string $persistent_dir) {
             @copy($source_db, $persistent_dir . '/backups/leads_snapshot_latest.db');
             @copy($source_db, $persistent_dir . '/backups/leads_cloud_backup.sqlite');
             @copy($source_db, $repo_vault . '/leads_backup.sqlite');
+        }
+
+        // 8. Non-blocking Supabase PostgREST Cloud Sync (when Supabase Secret Key is configured)
+        if (get_supabase_secret_key($db) !== '') {
+            supabase_rest_upsert($db, 'customer_accounts', $accounts, 'email');
+            supabase_rest_upsert($db, 'client_projects', $projects, 'id');
+            supabase_rest_upsert($db, 'meeting_bookings', $meetings, 'id');
         }
     } catch (Exception $e) {
         // Vault sync must never throw or break API responses
@@ -1466,7 +1554,15 @@ function build_settings_payload(PDO $db): array {
         "smtp_configured" => !empty($smtp_host) && !empty($smtp_user),
         "google_client_id" => get_sys_config($db, 'google_client_id', ''),
         "auth_secret_key_configured" => true,
-        "auth_secret_key_masked" => "b389********6637"
+        "auth_secret_key_masked" => "b389********6637",
+        "supabase_url" => get_supabase_url($db),
+        "supabase_publishable_key" => get_supabase_publishable_key($db),
+        "supabase_secret_key_configured" => get_supabase_secret_key($db) !== '',
+        "supabase_secret_key_masked" => mask_secret(get_supabase_secret_key($db)),
+        "supabase_configured" => get_supabase_url($db) !== '' && get_supabase_publishable_key($db) !== '',
+        "database_url_configured" => !empty(get_sys_config($db, 'database_url')),
+        "database_url_masked" => mask_secret(get_sys_config($db, 'database_url')),
+        "database_backend" => (strpos(get_sys_config($db, 'database_url'), 'postgresql') === 0 || strpos(get_sys_config($db, 'database_url'), 'postgres://') === 0) ? 'postgresql' : $db_driver
     ];
 }
 
@@ -1514,12 +1610,14 @@ if (($sub_path === 'settings' || $sub_path === 'whatsapp/settings') && ($method 
         'whatsapp_chatbot_enabled', 'whatsapp_chatbot_persona', 'owner_availability',
         'business_name', 'business_owner', 'owner_titles', 'google_meet_default_link',
         'google_client_id',
-        'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_tls'
+        'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_from', 'smtp_tls',
+        'supabase_url', 'supabase_publishable_key', 'supabase_secret_key', 'database_url'
     ];
     $secret_skip_empty = [
         'google_maps_api_key', 'gemini_api_key', 'groq_api_key', 'whatsapp_ai_agent_api_key',
         'whatsapp_phone_number_id', 'whatsapp_access_token', 'whatsapp_twilio_sid',
-        'whatsapp_twilio_token', 'whatsapp_gateway_key', 'smtp_password'
+        'whatsapp_twilio_token', 'whatsapp_gateway_key', 'smtp_password',
+        'supabase_secret_key', 'database_url'
     ];
 
     try {
@@ -1795,6 +1893,57 @@ if ($sub_path === 'settings/test-smtp' && $method === 'POST') {
         "success" => true,
         "status" => "connected",
         "message" => "SMTP server connection verified successfully. Ready for email delivery."
+    ]);
+    exit;
+}
+
+// --- POST /api/settings/test-supabase ---
+if ($sub_path === 'settings/test-supabase' && $method === 'POST') {
+    $sb_url = trim($body['supabase_url'] ?? '') ?: get_supabase_url($db);
+    $sb_pub = trim($body['supabase_publishable_key'] ?? '') ?: get_supabase_publishable_key($db);
+    $sb_sec = trim($body['supabase_secret_key'] ?? '') ?: get_supabase_secret_key($db);
+    $msgs = [];
+    $rest_ok = false;
+    $storage_ok = false;
+
+    if (function_exists('curl_init') && $sb_url !== '' && $sb_pub !== '') {
+        $ch = curl_init(rtrim($sb_url, '/') . '/rest/v1/service_packages?select=id&limit=1');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['apikey: ' . $sb_pub],
+        ]);
+        curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $rest_ok = ($code === 200);
+        $msgs[] = $rest_ok ? 'REST API reachable with Publishable Key.' : ('REST API returned HTTP ' . $code . '.');
+
+        if ($sb_sec !== '') {
+            $ch2 = curl_init(rtrim($sb_url, '/') . '/storage/v1/bucket');
+            curl_setopt_array($ch2, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 10,
+                CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $sb_sec, 'apikey: ' . $sb_sec],
+            ]);
+            curl_exec($ch2);
+            $code2 = (int)curl_getinfo($ch2, CURLINFO_HTTP_CODE);
+            curl_close($ch2);
+            $storage_ok = ($code2 === 200);
+            $msgs[] = $storage_ok ? 'Storage admin access verified.' : ('Storage admin check returned HTTP ' . $code2 . '.');
+        }
+    } else {
+        $msgs[] = 'cURL extension or Supabase URL/Publishable Key missing.';
+    }
+
+    echo json_encode([
+        "success" => $rest_ok,
+        "supabase_url" => $sb_url,
+        "rest_ok" => $rest_ok,
+        "storage_ok" => $storage_ok,
+        "postgres_ok" => false,
+        "database_backend" => "php-" . $db_driver,
+        "messages" => $msgs,
     ]);
     exit;
 }
@@ -4565,7 +4714,8 @@ if ($sub_path === 'auth/client/upload-avatar' && $method === 'POST') {
     }
     @copy($pub_path, $persist_path);
 
-    $avatar_url = '/uploads/avatars/' . $filename;
+    $cloud_avatar_url = supabase_storage_upload($db, 'avatars', 'client/' . $filename, $pub_path, $mime);
+    $avatar_url = $cloud_avatar_url ?: ('/uploads/avatars/' . $filename);
 
     $u_stmt = $db->prepare("UPDATE customer_accounts SET avatar_url = :av WHERE id = :id");
     $u_stmt->execute([':av' => $avatar_url, ':id' => $customer_id]);
@@ -4590,9 +4740,14 @@ if ($sub_path === 'auth/client/upload-avatar' && $method === 'POST') {
 
 // --- Route: /api/auth/config or /api/auth/google-config ---
 if (($sub_path === 'auth/config' || $sub_path === 'auth/google-config') && $method === 'GET') {
+    $sb_url = get_supabase_url($db);
+    $sb_pub = get_supabase_publishable_key($db);
     echo json_encode([
         "google_client_id" => get_sys_config($db, 'google_client_id', ''),
-        "google_enabled" => true
+        "google_enabled" => true,
+        "supabase_url" => $sb_url,
+        "supabase_publishable_key" => $sb_pub,
+        "supabase_configured" => ($sb_url !== '' && $sb_pub !== '')
     ]);
     exit;
 }
@@ -4752,7 +4907,8 @@ if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/clien
             $pub_dest = $pub_logos_dir . '/' . $safe_name;
             if (@move_uploaded_file($_FILES['logo_file']['tmp_name'], $pub_dest)) {
                 @copy($pub_dest, $persist_logos_dir . '/' . $safe_name);
-                $logo_url = "/uploads/client_projects/logos/" . $safe_name;
+                $cloud_logo = supabase_storage_upload($db, 'client-projects', 'logos/' . $safe_name, $pub_dest, $_FILES['logo_file']['type'] ?? 'image/png');
+                $logo_url = $cloud_logo ?: ("/uploads/client_projects/logos/" . $safe_name);
             }
         }
     }
@@ -4771,7 +4927,8 @@ if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/clien
                         $pub_dest = $pub_attachments_dir . '/' . $safe;
                         if (@move_uploaded_file($entry['tmp_name'][$i], $pub_dest)) {
                             @copy($pub_dest, $persist_attachments_dir . '/' . $safe);
-                            $attachment_files[] = "/uploads/client_projects/attachments/" . $safe;
+                            $cloud_att = supabase_storage_upload($db, 'client-projects', 'attachments/' . $safe, $pub_dest, $entry['type'][$i] ?? 'application/octet-stream');
+                            $attachment_files[] = $cloud_att ?: ("/uploads/client_projects/attachments/" . $safe);
                         }
                     }
                 }
@@ -4782,7 +4939,8 @@ if (($sub_path === 'portfolio/client/projects' || $sub_path === 'portfolio/clien
                     $pub_dest = $pub_attachments_dir . '/' . $safe;
                     if (@move_uploaded_file($entry['tmp_name'], $pub_dest)) {
                         @copy($pub_dest, $persist_attachments_dir . '/' . $safe);
-                        $attachment_files[] = "/uploads/client_projects/attachments/" . $safe;
+                        $cloud_att = supabase_storage_upload($db, 'client-projects', 'attachments/' . $safe, $pub_dest, $entry['type'] ?? 'application/octet-stream');
+                        $attachment_files[] = $cloud_att ?: ("/uploads/client_projects/attachments/" . $safe);
                     }
                 }
             }

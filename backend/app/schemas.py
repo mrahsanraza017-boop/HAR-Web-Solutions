@@ -168,6 +168,10 @@ class SettingsUpdate(BaseModel):
     smtp_password: Optional[str] = None
     smtp_from: Optional[str] = None
     smtp_tls: Optional[bool] = None
+    supabase_url: Optional[str] = None
+    supabase_publishable_key: Optional[str] = None
+    supabase_secret_key: Optional[str] = None
+    database_url: Optional[str] = None
 
 class WhatsAppSendRequest(BaseModel):
     message: Optional[str] = None

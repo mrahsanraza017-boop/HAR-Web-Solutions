@@ -1,26 +1,49 @@
 import os
+import sys
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 from sqlalchemy import event
-from app.config import settings
+from app.config import settings, normalize_database_url
 
-# Ensure sqlite parent dir exists
-db_url = settings.DATABASE_URL
-if db_url.startswith("sqlite+aiosqlite:///"):
+# Normalize PostgreSQL URLs (handles postgres://, postgresql://, Supabase Pooler)
+db_url = normalize_database_url(settings.DATABASE_URL) or settings.DATABASE_URL
+is_sqlite = "sqlite" in db_url.lower()
+is_postgres = db_url.lower().startswith("postgresql")
+
+if is_sqlite and db_url.startswith("sqlite+aiosqlite:///"):
     db_path = db_url.replace("sqlite+aiosqlite:///", "")
     dir_path = os.path.dirname(os.path.abspath(db_path))
     if dir_path and not os.path.exists(dir_path):
         os.makedirs(dir_path, exist_ok=True)
 
+connect_args = {}
+engine_kwargs = {"echo": False, "future": True}
+
+if is_sqlite:
+    connect_args = {"check_same_thread": False}
+elif is_postgres:
+    lowered = db_url.lower()
+    if "supabase.co" in lowered or "supabase.com" in lowered or "ssl=require" in (settings.DATABASE_URL or "").lower():
+        connect_args["ssl"] = "require"
+    if ":6543" in lowered or "pooler.supabase.com" in lowered:
+        # Supavisor transaction pooler does not support asyncpg prepared statement caching
+        connect_args["statement_cache_size"] = 0
+    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+        engine_kwargs["poolclass"] = NullPool
+    else:
+        engine_kwargs["pool_pre_ping"] = True
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
+
 engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=False,
-    future=True,
-    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+    db_url,
+    connect_args=connect_args,
+    **engine_kwargs,
 )
 
 # 100% Secured Local SQLite High-Performance Tuning (WAL mode + 64MB Cache)
-if "sqlite" in settings.DATABASE_URL:
+if is_sqlite:
     @event.listens_for(engine.sync_engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
@@ -54,6 +77,9 @@ async def get_db():
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        if not is_sqlite:
+            return
 
         # Ensure any newly added columns exist in SQLite table
         def migrate_columns(sync_conn):
