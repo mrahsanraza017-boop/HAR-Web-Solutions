@@ -15,7 +15,8 @@ function inlineBuiltCssPlugin() {
           const linkRegex = new RegExp(`<link[^>]*rel=["']stylesheet["'][^>]*href=["']/?${escaped}["'][^>]*>`, 'i');
           if (linkRegex.test(html)) {
             html = html.replace(linkRegex, `<style>${chunk.source}</style>`);
-            delete bundle[fileName];
+            // Keep the CSS asset in the output bundle so Vite's __vitePreload helper
+            // for lazy chunks does not 404 when preloading CSS dependencies.
           }
         }
       }

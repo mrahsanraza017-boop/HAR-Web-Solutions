@@ -12,6 +12,34 @@ function WorkspaceFallback() {
   );
 }
 
+class RouteErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Failed to render module.' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-screen bg-slate-950 text-slate-200 p-6 text-center gap-3">
+          <p className="text-sm font-bold text-rose-400">Workspace failed to load cleanly</p>
+          <p className="text-xs text-slate-400 max-w-md font-mono">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold cursor-pointer"
+          >
+            Reload Page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const checkIsAdmin = () => {
     const path = window.location.pathname.toLowerCase();
@@ -70,25 +98,31 @@ export default function App() {
 
   if (checkIsPreview()) {
     return (
-      <Suspense fallback={<WorkspaceFallback />}>
-        <ClientMockupPreview />
-      </Suspense>
+      <RouteErrorBoundary>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <ClientMockupPreview />
+        </Suspense>
+      </RouteErrorBoundary>
     );
   }
 
   if (checkIsAdminAiAssistant()) {
     return (
-      <Suspense fallback={<WorkspaceFallback />}>
-        <AdminWorkspace isAiAssistant={true} onExitAdmin={exitAdmin} />
-      </Suspense>
+      <RouteErrorBoundary>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <AdminWorkspace isAiAssistant={true} onExitAdmin={exitAdmin} />
+        </Suspense>
+      </RouteErrorBoundary>
     );
   }
 
   if (viewMode === 'admin') {
     return (
-      <Suspense fallback={<WorkspaceFallback />}>
-        <AdminWorkspace isAiAssistant={false} onExitAdmin={exitAdmin} />
-      </Suspense>
+      <RouteErrorBoundary>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <AdminWorkspace isAiAssistant={false} onExitAdmin={exitAdmin} />
+        </Suspense>
+      </RouteErrorBoundary>
     );
   }
 
