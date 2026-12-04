@@ -19,6 +19,7 @@ from app.models import (
     PersonalAIConversation, 
     PersonalAIMessage, 
     PersonalAIMemory, 
+    PersonalAITask,
     PersonalAIProviderSetting,
     PersonalAIFile,
     PersonalAIStorageConfig,
@@ -26,7 +27,9 @@ from app.models import (
     PersonalAIImageGeneration,
     PersonalAIImageEdit,
     PersonalAIVideoProject,
-    PersonalAIVideoEdit
+    PersonalAIVideoEdit,
+    ClientProject,
+    MeetingBooking,
 )
 from app.services.personal_ai_brain import personal_ai_brain
 from app.services.personal_ai_tools import personal_ai_tools
@@ -73,7 +76,25 @@ class PersonalAIChatResponse(BaseModel):
     model_name: str
     fallback_used: bool = False
     audio_base64: Optional[str] = None
+    actions_taken: List[Dict[str, Any]] = []
     error: Optional[str] = None
+
+
+class PersonalTaskCreateRequest(BaseModel):
+    title: str
+    description: Optional[str] = None
+    category: Optional[str] = "task"
+    priority: Optional[str] = "normal"
+    due_at: Optional[str] = None
+
+
+class PersonalTaskUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    priority: Optional[str] = None
+    status: Optional[str] = None
+    due_at: Optional[str] = None
 
 class ConversationCreateRequest(BaseModel):
     title: Optional[str] = "New Workspace Chat"
@@ -315,6 +336,7 @@ async def personal_ai_chat(
         model_name=brain_decision.get("model_name", "Standard"),
         fallback_used=brain_decision.get("fallback_used", False),
         audio_base64=audio_data_uri,
+        actions_taken=brain_decision.get("actions_taken", []),
         error=brain_decision.get("error")
     )
 
@@ -562,6 +584,130 @@ async def delete_personal_memory(
     await db.delete(mem)
     await db.commit()
     return {"success": True, "message": f"Memory item '{key}' removed."}
+
+
+# =====================================================================
+# EXECUTIVE PERSONAL ASSISTANT: TASKS, REMINDERS & DAILY BRIEFING
+# =====================================================================
+
+def _serialize_task(t: PersonalAITask) -> Dict[str, Any]:
+    return {
+        "id": t.id,
+        "title": t.title,
+        "description": t.description,
+        "category": t.category,
+        "priority": t.priority,
+        "status": t.status,
+        "due_at": t.due_at,
+        "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+    }
+
+
+@router.get("/tasks")
+async def list_personal_tasks(
+    status: str = "all",
+    db: AsyncSession = Depends(get_db),
+    admin: Dict[str, Any] = Depends(verify_admin_access),
+):
+    """Lists Personal Assistant tasks and reminders."""
+    query = select(PersonalAITask).order_by(PersonalAITask.status.asc(), desc(PersonalAITask.id))
+    if status != "all":
+        query = query.where(PersonalAITask.status == status)
+    tasks = (await db.execute(query)).scalars().all()
+    return {"success": True, "tasks": [_serialize_task(t) for t in tasks]}
+
+
+@router.post("/tasks")
+async def create_personal_task(
+    payload: PersonalTaskCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    admin: Dict[str, Any] = Depends(verify_admin_access),
+):
+    """Creates a new Personal Assistant task or reminder."""
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Task title is required.")
+    task = PersonalAITask(
+        title=title[:250],
+        description=payload.description.strip() if payload.description else None,
+        category=(payload.category or "task").strip().lower(),
+        priority=(payload.priority or "normal").strip().lower(),
+        status="pending",
+        due_at=payload.due_at.strip() if payload.due_at else None,
+    )
+    db.add(task)
+    await db.commit()
+    await db.refresh(task)
+    return {"success": True, "task": _serialize_task(task)}
+
+
+@router.patch("/tasks/{task_id}")
+async def update_personal_task(
+    task_id: int,
+    payload: PersonalTaskUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    admin: Dict[str, Any] = Depends(verify_admin_access),
+):
+    """Updates status, priority, due date, or content of a Personal Assistant task."""
+    task = await db.get(PersonalAITask, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if payload.title is not None and payload.title.strip():
+        task.title = payload.title.strip()[:250]
+    if payload.description is not None:
+        task.description = payload.description.strip() or None
+    if payload.category is not None:
+        task.category = payload.category.strip().lower()
+    if payload.priority is not None:
+        task.priority = payload.priority.strip().lower()
+    if payload.due_at is not None:
+        task.due_at = payload.due_at.strip() or None
+    if payload.status is not None:
+        next_status = payload.status.strip().lower()
+        task.status = next_status
+        task.completed_at = utcnow() if next_status == "completed" else None
+    task.updated_at = utcnow()
+    await db.commit()
+    await db.refresh(task)
+    return {"success": True, "task": _serialize_task(task)}
+
+
+@router.delete("/tasks/{task_id}")
+async def delete_personal_task(
+    task_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: Dict[str, Any] = Depends(verify_admin_access),
+):
+    """Deletes a Personal Assistant task."""
+    task = await db.get(PersonalAITask, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    await db.delete(task)
+    await db.commit()
+    return {"success": True, "message": "Task removed."}
+
+
+@router.get("/assistant/briefing")
+async def get_personal_assistant_briefing(
+    db: AsyncSession = Depends(get_db),
+    admin: Dict[str, Any] = Depends(verify_admin_access),
+):
+    """Returns a quick executive snapshot for the Personal Assistant hub."""
+    pending_count = (await db.execute(select(func.count(PersonalAITask.id)).where(PersonalAITask.status != "completed"))).scalar() or 0
+    urgent_count = (await db.execute(select(func.count(PersonalAITask.id)).where(PersonalAITask.status != "completed", PersonalAITask.priority.in_(["urgent", "high"])))).scalar() or 0
+    memory_count = (await db.execute(select(func.count(PersonalAIMemory.id)).where(PersonalAIMemory.is_active == True))).scalar() or 0
+    projects_count = (await db.execute(select(func.count(ClientProject.id)))).scalar() or 0
+    meetings_count = (await db.execute(select(func.count(MeetingBooking.id)))).scalar() or 0
+    return {
+        "success": True,
+        "pending_tasks": pending_count,
+        "urgent_tasks": urgent_count,
+        "memories_count": memory_count,
+        "client_projects": projects_count,
+        "meeting_bookings": meetings_count,
+    }
 
 
 # =====================================================================

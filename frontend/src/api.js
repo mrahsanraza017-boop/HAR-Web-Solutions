@@ -1443,6 +1443,51 @@ export async function deletePersonalAIMemory(key) {
   return res.json();
 }
 
+export async function fetchPersonalAITasks(status = 'all') {
+  const res = await fetch(`${BASE_URL}/personal-ai/tasks?status=${encodeURIComponent(status)}`, {
+    headers: getAdminAuthHeaders()
+  });
+  if (!res.ok) throw new Error('Failed to fetch assistant tasks');
+  return res.json();
+}
+
+export async function createPersonalAITask(payload) {
+  const res = await fetch(`${BASE_URL}/personal-ai/tasks`, {
+    method: 'POST',
+    headers: getAdminAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to create task');
+  return res.json();
+}
+
+export async function updatePersonalAITask(taskId, payload) {
+  const res = await fetch(`${BASE_URL}/personal-ai/tasks/${taskId}`, {
+    method: 'PATCH',
+    headers: getAdminAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to update task');
+  return res.json();
+}
+
+export async function deletePersonalAITask(taskId) {
+  const res = await fetch(`${BASE_URL}/personal-ai/tasks/${taskId}`, {
+    method: 'DELETE',
+    headers: getAdminAuthHeaders()
+  });
+  if (!res.ok) throw new Error('Failed to delete task');
+  return res.json();
+}
+
+export async function fetchPersonalAssistantBriefing() {
+  const res = await fetch(`${BASE_URL}/personal-ai/assistant/briefing`, {
+    headers: getAdminAuthHeaders()
+  });
+  if (!res.ok) throw new Error('Failed to fetch assistant briefing');
+  return res.json();
+}
+
 export async function fetchPersonalAIProvidersStatus() {
   const res = await fetch(`${BASE_URL}/personal-ai/providers/status`, {
     headers: getAdminAuthHeaders()

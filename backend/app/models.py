@@ -698,6 +698,22 @@ class PersonalAIWorkflowRun(Base):
     duration_seconds = Column(Float, nullable=True)
 
 
+class PersonalAITask(Base):
+    """Personal Assistant Tasks, Reminders, Follow-ups, and Personal Action Items."""
+    __tablename__ = "personal_ai_tasks"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    category = Column(String(50), nullable=False, default="task")  # task | reminder | follow_up | personal | business
+    priority = Column(String(20), nullable=False, default="normal", index=True)  # urgent | high | normal | low
+    status = Column(String(30), nullable=False, default="pending", index=True)  # pending | in_progress | completed
+    due_at = Column(String(100), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 
 
 

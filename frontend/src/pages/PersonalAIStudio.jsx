@@ -84,6 +84,11 @@ import {
   fetchPersonalAIMemory, 
   savePersonalAIMemory, 
   deletePersonalAIMemory, 
+  fetchPersonalAITasks,
+  createPersonalAITask,
+  updatePersonalAITask,
+  deletePersonalAITask,
+  fetchPersonalAssistantBriefing,
   fetchPersonalAIProvidersStatus, 
   updatePersonalAIBrainKeys,
   transcribePersonalAIVoice, 
@@ -342,10 +347,22 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
 
   // Memory & Providers Data
   const [memories, setMemories] = useState([]);
+  const [memorySearchQuery, setMemorySearchQuery] = useState('');
   const [newMemKey, setNewMemKey] = useState('');
   const [newMemVal, setNewMemVal] = useState('');
-  const [newMemCat, setNewMemCat] = useState('directive');
+  const [newMemCat, setNewMemCat] = useState('personal_note');
   const [savingMem, setSavingMem] = useState(false);
+
+  // Executive Personal Assistant Tasks & Briefing State
+  const [tasksList, setTasksList] = useState([]);
+  const [taskFilter, setTaskFilter] = useState('pending');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskCategory, setNewTaskCategory] = useState('task');
+  const [newTaskPriority, setNewTaskPriority] = useState('normal');
+  const [newTaskDueAt, setNewTaskDueAt] = useState('');
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [briefingStats, setBriefingStats] = useState(null);
+
   const [providerStatus, setProviderStatus] = useState(null);
   const [groqKeyInput, setGroqKeyInput] = useState('');
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
@@ -366,11 +383,18 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
     loadCreatorTemplates();
     loadWorkflows();
     loadWorkflowPresets();
+    loadAssistantTasks();
+    loadAssistantBriefing();
+    fetchPersonalAIMemory().then(r => { if (r.success) setMemories(r.memories || []); }).catch(() => {});
   }, []);
 
   // Reload views on tab or filter change
   useEffect(() => {
-    if (activeView === 'files') {
+    if (activeView === 'tasks') {
+      loadAssistantTasks();
+      loadAssistantBriefing();
+      fetchPersonalAIMemory().then(r => { if (r.success) setMemories(r.memories || []); }).catch(() => {});
+    } else if (activeView === 'files') {
       loadLibraryFiles();
     } else if (activeView === 'storage') {
       loadStorageStatus();
@@ -1621,10 +1645,17 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
           provider_used: res.provider_used,
           model_name: res.model_name,
           fallback_used: res.fallback_used,
+          actions_taken: res.actions_taken || [],
           audio_url: res.audio_base64 || null,
           created_at: new Date().toISOString()
         }
       ]);
+
+      if (Array.isArray(res.actions_taken) && res.actions_taken.length > 0) {
+        loadAssistantTasks();
+        loadAssistantBriefing();
+        fetchPersonalAIMemory().then(r => { if (r.success) setMemories(r.memories || []); }).catch(() => {});
+      }
 
       if (res.audio_base64 && autoVoiceReply) {
         const audio = new Audio(res.audio_base64);
@@ -1721,6 +1752,71 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
       setMemories(prev => prev.filter(m => m.key !== key));
     } catch (e) {
       alert("Error deleting memory: " + e.message);
+    }
+  };
+
+  const loadAssistantTasks = async () => {
+    try {
+      const res = await fetchPersonalAITasks('all');
+      if (res.success) setTasksList(res.tasks || []);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const loadAssistantBriefing = async () => {
+    try {
+      const res = await fetchPersonalAssistantBriefing();
+      if (res.success) setBriefingStats(res);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleCreateTask = async (e) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim() || creatingTask) return;
+    setCreatingTask(true);
+    try {
+      const res = await createPersonalAITask({
+        title: newTaskTitle.trim(),
+        category: newTaskCategory,
+        priority: newTaskPriority,
+        due_at: newTaskDueAt.trim() || undefined
+      });
+      if (res.success && res.task) {
+        setTasksList(prev => [res.task, ...prev]);
+        setNewTaskTitle('');
+        setNewTaskDueAt('');
+        loadAssistantBriefing();
+      }
+    } catch (err) {
+      alert('Failed to create task: ' + err.message);
+    } finally {
+      setCreatingTask(false);
+    }
+  };
+
+  const handleToggleTaskStatus = async (task) => {
+    const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
+    try {
+      const res = await updatePersonalAITask(task.id, { status: nextStatus });
+      if (res.success && res.task) {
+        setTasksList(prev => prev.map(t => (t.id === task.id ? res.task : t)));
+        loadAssistantBriefing();
+      }
+    } catch (err) {
+      alert('Failed to update task: ' + err.message);
+    }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    try {
+      await deletePersonalAITask(taskId);
+      setTasksList(prev => prev.filter(t => t.id !== taskId));
+      loadAssistantBriefing();
+    } catch (err) {
+      alert('Failed to delete task: ' + err.message);
     }
   };
 
@@ -1835,8 +1931,8 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
           </button>
         </div>
 
-        {/* 8-Way View Switcher: Chat Studio vs Files vs Drive vs Image Studio vs Video Studio vs Canvas vs Creator vs Automate */}
-        <div className="p-2 border-b border-slate-800 bg-slate-900/50 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-1">
+        {/* 9-Way View Switcher */}
+        <div className="p-2 border-b border-slate-800 bg-slate-900/50 grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-1">
           <button
             onClick={() => setActiveView('chat')}
             className={`py-1.5 px-1 rounded-xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
@@ -1844,10 +1940,27 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
-            title="Personal AI Chat"
+            title="Personal AI Assistant Chat"
           >
             <Bot className="w-3.5 h-3.5" />
             <span>Chat</span>
+          </button>
+          <button
+            onClick={() => setActiveView('tasks')}
+            className={`py-1.5 px-1 rounded-xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer relative ${
+              activeView === 'tasks'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+            }`}
+            title="Assistant Tasks, Reminders & Shared Info"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Tasks</span>
+            {tasksList.filter(t => t.status !== 'completed').length > 0 && (
+              <span className="absolute -top-1 -right-0.5 px-1 rounded-full bg-rose-500 text-white text-[8px] font-black leading-tight">
+                {tasksList.filter(t => t.status !== 'completed').length}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setActiveView('files')}
@@ -2110,6 +2223,22 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
               <span className="hidden md:inline text-[11px]">TTS Voice</span>
             </button>
 
+            {/* Tasks & Notes Hub Shortcut */}
+            <button
+              onClick={() => setActiveView('tasks')}
+              className={`p-2 rounded-xl border text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeView === 'tasks'
+                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                  : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 border-slate-700'
+              }`}
+              title="Open Assistant Tasks & Shared Info Hub"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden sm:inline text-[11px]">
+                Tasks ({tasksList.filter(t => t.status !== 'completed').length})
+              </span>
+            </button>
+
             {/* Directives & Memory Modal */}
             <button
               onClick={openMemoryModal}
@@ -2177,23 +2306,20 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
 
                   {/* Quick Starters */}
                   <div className="pt-2">
-                    <p className="text-[11px] font-bold uppercase text-slate-400 mb-2">Recommended Inquiries</p>
+                    <p className="text-[11px] font-bold uppercase text-slate-400 mb-2">Talk To Your Personal Assistant</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
                       {[
-                        "Plan an enterprise multi-agent digital platform for HAR clients",
-                        "Review current Google Drive storage capacity and folder allocation",
-                        "Engineer a cinematic photorealistic 4K video prompt for product ad",
-                        "Open Image Studio to generate an 8K luxury commercial visual"
+                        "Give me my daily briefing with pending tasks, meetings, and saved notes",
+                        "Remind me tomorrow at 4:00 PM to follow up with high-priority leads",
+                        "Remember that my preferred meeting window is Mon–Fri 2pm–6pm PKT",
+                        "Draft a client onboarding message and outline today's top 3 priorities"
                       ].map((starter, i) => (
                         <button
                           key={i}
-                          onClick={() => {
-                            if (starter.includes("Image Studio")) setActiveView('image_gen');
-                            else handleSendMessage(starter);
-                          }}
+                          onClick={() => handleSendMessage(starter)}
                           className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-orange-500/40 text-xs text-slate-300 transition-colors text-left cursor-pointer"
                         >
-                          💡 {starter}
+                          💬 {starter}
                         </button>
                       ))}
                     </div>
@@ -2263,6 +2389,23 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
                           {copiedIndex === idx ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                         </button>
                       </div>
+
+                      {/* Assistant Action Execution Pills (Saved Memory / Tasks Created / Completed) */}
+                      {!isUser && Array.isArray(m.actions_taken) && m.actions_taken.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {m.actions_taken.map((act, aIdx) => (
+                            <button
+                              key={aIdx}
+                              type="button"
+                              onClick={() => setActiveView('tasks')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold hover:bg-emerald-500/25 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                              <span>{act.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {isUser && (
@@ -5094,7 +5237,261 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
         {/* ============================================================== */}
         {/* VIEW 10: AUTONOMOUS AGENTIC WORKFLOWS & AUTOMATIONS (PHASE 10) */}
         {/* ============================================================== */}
-        {activeView === 'automations' && (
+        {/* VIEW 0: EXECUTIVE ASSISTANT TASKS, REMINDERS & SHARED INFO     */}
+        {/* ============================================================== */}
+        {activeView === 'tasks' && (
+          <div className="flex-1 flex flex-col h-full bg-slate-950 overflow-y-auto p-4 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="text-base font-black text-white flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  Personal Assistant Hub: Tasks, Reminders &amp; Shared Info
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Share any information, note, contact, or task directly in chat or add items below — your assistant remembers and tracks everything.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('chat');
+                  handleSendMessage('Give me my daily briefing with pending tasks, meetings, client projects, and important notes.');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-orange-500/20 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Ask Assistant for Daily Briefing</span>
+              </button>
+            </div>
+
+            {briefingStats && (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {[
+                  { label: 'Pending Tasks', value: briefingStats.pending_tasks ?? 0, tone: 'text-amber-400' },
+                  { label: 'Urgent / High', value: briefingStats.urgent_tasks ?? 0, tone: 'text-rose-400' },
+                  { label: 'Saved Info & Notes', value: briefingStats.memories_count ?? memories.length, tone: 'text-emerald-400' },
+                  { label: 'Client Projects', value: briefingStats.client_projects ?? 0, tone: 'text-cyan-400' },
+                  { label: 'Meetings Booked', value: briefingStats.meeting_bookings ?? 0, tone: 'text-indigo-400' },
+                ].map((stat, idx) => (
+                  <div key={idx} className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800">
+                    <div className={`text-xl font-black ${stat.tone}`}>{stat.value}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{stat.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Left: Tasks & Reminders */}
+              <div className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-400" />
+                    Tasks &amp; Reminders
+                  </h3>
+                  <div className="flex items-center gap-1">
+                    {['pending', 'completed', 'all'].map(f => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setTaskFilter(f)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold capitalize cursor-pointer ${
+                          taskFilter === f ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <form onSubmit={handleCreateTask} className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                  <input
+                    type="text"
+                    placeholder="Add a task or reminder (e.g. Call client Ahmed tomorrow 4pm)..."
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={newTaskCategory}
+                      onChange={(e) => setNewTaskCategory(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-300"
+                    >
+                      <option value="task">Task</option>
+                      <option value="reminder">Reminder</option>
+                      <option value="follow_up">Follow-up</option>
+                      <option value="personal">Personal</option>
+                      <option value="business">Business</option>
+                    </select>
+                    <select
+                      value={newTaskPriority}
+                      onChange={(e) => setNewTaskPriority(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-300"
+                    >
+                      <option value="urgent">Urgent</option>
+                      <option value="high">High</option>
+                      <option value="normal">Normal</option>
+                      <option value="low">Low</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Due (e.g. Tomorrow 5pm)"
+                      value={newTaskDueAt}
+                      onChange={(e) => setNewTaskDueAt(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={creatingTask || !newTaskTitle.trim()}
+                    className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {creatingTask ? 'Saving...' : '+ Add Task / Reminder'}
+                  </button>
+                </form>
+
+                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                  {tasksList
+                    .filter(t => taskFilter === 'all' ? true : (taskFilter === 'completed' ? t.status === 'completed' : t.status !== 'completed'))
+                    .map(t => (
+                      <div key={t.id} className={`p-3 rounded-2xl border flex items-start justify-between gap-3 ${t.status === 'completed' ? 'bg-slate-950/40 border-slate-800/60 opacity-70' : 'bg-slate-950 border-slate-800'}`}>
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTaskStatus(t)}
+                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${
+                              t.status === 'completed'
+                                ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                                : 'border-slate-600 hover:border-amber-400 text-transparent'
+                            }`}
+                            title={t.status === 'completed' ? 'Mark pending' : 'Mark completed'}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="min-w-0">
+                            <p className={`text-xs font-semibold ${t.status === 'completed' ? 'line-through text-slate-400' : 'text-white'}`}>
+                              {t.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                              <span className={`px-1.5 py-0.2 rounded font-mono uppercase ${
+                                t.priority === 'urgent' ? 'bg-rose-500/20 text-rose-300' :
+                                t.priority === 'high' ? 'bg-amber-500/20 text-amber-300' :
+                                'bg-slate-800 text-slate-400'
+                              }`}>{t.priority}</span>
+                              <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-mono">{t.category}</span>
+                              {t.due_at && <span className="text-cyan-300 font-mono">⏰ {t.due_at}</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(t.id)}
+                          className="p-1 rounded-lg hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"
+                          title="Delete task"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  {tasksList.filter(t => taskFilter === 'all' ? true : (taskFilter === 'completed' ? t.status === 'completed' : t.status !== 'completed')).length === 0 && (
+                    <p className="text-xs text-slate-500 text-center py-6">
+                      No tasks in this view. Tell your Personal AI in Chat to add a task or reminder anytime.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Shared Information & Personal Memory Vault */}
+              <div className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                    <Database className="w-4 h-4 text-emerald-400" />
+                    Shared Info &amp; Permanent Memory
+                  </h3>
+                  <div className="relative w-44">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      placeholder="Search notes..."
+                      value={memorySearchQuery}
+                      onChange={(e) => setMemorySearchQuery(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-2.5 py-1.5 text-[11px] text-white"
+                    />
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveMemory} className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Label (e.g. ali_phone)"
+                      value={newMemKey}
+                      onChange={(e) => setNewMemKey(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <select
+                      value={newMemCat}
+                      onChange={(e) => setNewMemCat(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-300"
+                    >
+                      <option value="personal_note">Personal Note</option>
+                      <option value="contact">Contact / Phone</option>
+                      <option value="schedule">Schedule / Date</option>
+                      <option value="finance">Finance / Pricing</option>
+                      <option value="project_context">Project Context</option>
+                      <option value="directive">Directive / Rule</option>
+                      <option value="preference">Preference</option>
+                      <option value="owner_profile">Owner Profile</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Information / Fact to remember"
+                      value={newMemVal}
+                      onChange={(e) => setNewMemVal(e.target.value)}
+                      className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingMem || !newMemKey.trim() || !newMemVal.trim()}
+                    className="w-full py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {savingMem ? 'Saving...' : '+ Save Info to Assistant Memory'}
+                  </button>
+                </form>
+
+                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                  {memories
+                    .filter(m => !memorySearchQuery.trim() || (`${m.key} ${m.value} ${m.category}`).toLowerCase().includes(memorySearchQuery.trim().toLowerCase()))
+                    .map(m => (
+                      <div key={m.id || m.key} className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="font-bold text-amber-300 font-mono text-[11px]">{m.key}</span>
+                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-[9px] uppercase font-mono text-slate-400">{m.category}</span>
+                          </div>
+                          <p className="text-xs text-slate-300 leading-relaxed break-words">{m.value}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMemory(m.key)}
+                          className="p-1 rounded-lg hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"
+                          title="Delete memory"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* VIEW 10: AUTONOMOUS AGENTIC WORKFLOWS & AUTOMATIONS (PHASE 10) */}
           <div className="flex-1 flex flex-col h-full bg-slate-950 overflow-hidden">
             {/* Top Action Bar */}
             <div className="h-14 border-b border-slate-800 bg-slate-900/70 px-4 flex items-center justify-between shrink-0">
@@ -5632,6 +6029,10 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
                   onChange={(e) => setNewMemCat(e.target.value)}
                   className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
                 >
+                  <option value="personal_note">Personal Note</option>
+                  <option value="contact">Contact / Phone</option>
+                  <option value="schedule">Schedule / Date</option>
+                  <option value="finance">Finance / Billing</option>
                   <option value="directive">Directive</option>
                   <option value="preference">Preference</option>
                   <option value="owner_profile">Owner Profile</option>

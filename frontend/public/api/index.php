@@ -1230,6 +1230,19 @@ try {
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
+    $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_tasks (
+        $pk,
+        title VARCHAR(255) NOT NULL,
+        description $txt,
+        category VARCHAR(50) DEFAULT 'task',
+        priority VARCHAR(20) DEFAULT 'normal',
+        status VARCHAR(30) DEFAULT 'pending',
+        due_at VARCHAR(100),
+        completed_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
     $db->exec("CREATE TABLE IF NOT EXISTS personal_ai_files (
         id VARCHAR(50) PRIMARY KEY,
         conversation_id VARCHAR(50),
@@ -2154,11 +2167,10 @@ if (preg_match('#^personal-ai/conversations/([a-zA-Z0-9_\-]+)$#', $sub_path, $ma
 if ($sub_path === 'personal-ai/chat' && $method === 'POST') {
     $message = trim($body['message'] ?? $body['prompt'] ?? '');
     $conv_id = $body['conversation_id'] ?? null;
-    $groq_key = get_sys_config($db, 'groq_api_key', '');
-    if (empty($groq_key)) {
-        $groq_key = get_sys_config($db, 'whatsapp_ai_agent_api_key', '');
-    }
-    $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
+    $preferred_brain = strtolower(trim($body['preferred_brain'] ?? 'auto'));
+    $groq_key = get_sys_config($db, 'groq_api_key', '') ?: get_sys_config($db, 'whatsapp_ai_agent_api_key', '');
+    $gemini_key = get_sys_config($db, 'gemini_api_key', '');
+    $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'llama-3.3-70b-versatile'));
 
     if (empty($message)) {
         echo json_encode([
@@ -2169,84 +2181,253 @@ if ($sub_path === 'personal-ai/chat' && $method === 'POST') {
         exit;
     }
 
-    // 1. Ensure conversation exists
     if (!$conv_id) {
         $conv_id = 'pconv_' . substr(md5(uniqid((string)mt_rand(), true)), 0, 12);
         $title = substr($message, 0, 40) . (strlen($message) > 40 ? '...' : '');
-        $stmt = $db->prepare("INSERT INTO personal_ai_conversations (id, title, active_brain) VALUES (:id, :title, 'groq')");
-        $stmt->execute([':id' => $conv_id, ':title' => $title]);
+        $stmt = $db->prepare("INSERT INTO personal_ai_conversations (id, title, active_brain) VALUES (:id, :title, :brain)");
+        $stmt->execute([':id' => $conv_id, ':title' => $title, ':brain' => $preferred_brain ?: 'auto']);
     }
 
-    // 2. Insert user message
     $u_stmt = $db->prepare("INSERT INTO personal_ai_messages (conversation_id, role, content) VALUES (:cid, 'user', :cnt)");
     $u_stmt->execute([':cid' => $conv_id, ':cnt' => $message]);
 
-    // 3. Fetch past 6 messages for context
-    $h_stmt = $db->prepare("SELECT role, content FROM personal_ai_messages WHERE conversation_id = :cid ORDER BY id DESC LIMIT 6");
+    // Load memory, open tasks, and agency pulse for real Personal Assistant context
+    $mem_lines = [];
+    try {
+        $m_rows = $db->query("SELECT `key`, `value`, category FROM personal_ai_memories WHERE is_active = 1 ORDER BY category, `key`")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($m_rows as $mr) {
+            $mem_lines[] = "• [" . strtoupper($mr['category'] ?? 'note') . "] " . $mr['key'] . ": " . $mr['value'];
+        }
+    } catch (Exception $e) {}
+    $mem_ctx = !empty($mem_lines) ? implode("\n", $mem_lines) : "• Owner: Hafiz Ahmad Raza (HAR Web Solutions)";
+
+    $task_lines = [];
+    try {
+        $t_rows = $db->query("SELECT id, title, category, priority, status, due_at FROM personal_ai_tasks WHERE status != 'completed' ORDER BY id DESC LIMIT 25")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($t_rows as $tr) {
+            $due_part = !empty($tr['due_at']) ? (" | Due: " . $tr['due_at']) : "";
+            $task_lines[] = "• [ID #" . $tr['id'] . " | " . strtoupper($tr['priority'] ?? 'normal') . " | " . ($tr['category'] ?? 'task') . $due_part . "] " . $tr['title'];
+        }
+    } catch (Exception $e) {}
+    $task_ctx = !empty($task_lines) ? implode("\n", $task_lines) : "• No pending tasks.";
+
+    $proj_cnt = 0; $meet_cnt = 0;
+    try {
+        $proj_cnt = (int)$db->query("SELECT COUNT(*) FROM client_projects")->fetchColumn();
+        $meet_cnt = (int)$db->query("SELECT COUNT(*) FROM meeting_bookings")->fetchColumn();
+    } catch (Exception $e) {}
+
+    $system_prompt = "You are Hafiz Ahmad Raza's devoted Private Personal Assistant (like a real executive chief-of-staff) inside HAR Web Solutions.\n"
+        . "Current Time: " . date('Y-m-d H:i T') . "\n\n"
+        . "PHYSICAL PERSONAL ASSISTANT BEHAVIOR:\n"
+        . "1. Hafiz can share ANY information with you (personal notes, contacts, schedules, ideas, preferences, reminders, links, documents). Always acknowledge warmly, organize cleanly, and act proactively.\n"
+        . "2. Whenever Hafiz shares persistent info OR asks to create/complete/update a task or reminder, append structured marker line(s) at the VERY END of your reply (never mention markers in prose):\n"
+        . "   [[PA_ACTION:{\"action\":\"save_memory\",\"key\":\"short_snake_key\",\"value\":\"exact detail\",\"category\":\"personal_note\"}]]\n"
+        . "   [[PA_ACTION:{\"action\":\"create_task\",\"title\":\"Concise task\",\"description\":\"\",\"category\":\"task\",\"priority\":\"normal\",\"due_at\":\"Optional date/time\"}]]\n"
+        . "   [[PA_ACTION:{\"action\":\"complete_task\",\"task_id\":123,\"title\":\"matching title\"}]]\n"
+        . "   [[PA_ACTION:{\"action\":\"update_task\",\"task_id\":123,\"status\":\"in_progress\",\"priority\":\"high\",\"due_at\":\"...\"}]]\n"
+        . "   [[PA_ACTION:{\"action\":\"delete_memory\",\"key\":\"exact_key\"}]]\n"
+        . "3. Brain vs Creative Rule: Gemini & Groq strictly perform reasoning, planning, and assistant work (never media rendering).\n\n"
+        . "[LONG-TERM MEMORY & SHARED INFO]:\n$mem_ctx\n\n"
+        . "[CURRENT TASKS & REMINDERS]:\n$task_ctx\n\n"
+        . "[LIVE WORKSPACE PULSE]: $proj_cnt client projects, $meet_cnt meeting bookings.";
+
+    $h_stmt = $db->prepare("SELECT role, content FROM personal_ai_messages WHERE conversation_id = :cid ORDER BY id DESC LIMIT 12");
     $h_stmt->execute([':cid' => $conv_id]);
     $past_msgs = array_reverse($h_stmt->fetchAll() ?: []);
 
-    $groq_messages = [
-        [
-            "role" => "system",
-            "content" => "You are the Private Multimodal Personal AI Assistant and Executive Creative Studio Director for Hafiz Ahmad Raza, owner of HAR Web Solutions. Address him respectfully (e.g., Hafiz Ahmad Raza or Sir). You specialize in full-stack AI engineering, autonomous agent design, high-converting client proposals, and business strategy. Brain vs Creative Generation rule: you do all strategic reasoning, planning, screenplay writing, and analysis without consuming creative generation tokens."
-        ]
-    ];
+    $raw_reply = "";
+    $provider_used = "Executive Local Assistant";
+    $model_used = "HAR Executive Engine";
+    $used_cloud = false;
 
-    foreach ($past_msgs as $pm) {
-        $groq_messages[] = ["role" => $pm['role'], "content" => $pm['content']];
-    }
+    $try_groq = ($preferred_brain !== 'gemini' && !empty($groq_key)) || ($preferred_brain === 'gemini' && empty($gemini_key) && !empty($groq_key));
+    $try_gemini = ($preferred_brain === 'gemini' && !empty($gemini_key)) || (!$try_groq && !empty($gemini_key));
 
-    $groq_payload = json_encode([
-        "model" => $model,
-        "messages" => $groq_messages,
-        "temperature" => 0.7,
-        "max_tokens" => 2048
-    ]);
-
-    $ch = curl_init("https://api.groq.com/openai/v1/chat/completions");
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $groq_payload);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        "Authorization: Bearer " . $groq_key,
-        "Content-Type: application/json",
-        "User-Agent: Mozilla/5.0"
-    ]);
-
-    $response = curl_exec($ch);
-    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    $ai_reply = "Understood. Personal AI Brain ready to assist.";
-    if ($http_code === 200 && $response) {
-        $data = json_decode($response, true);
-        if (!empty($data['choices'][0]['message']['content'])) {
-            $ai_reply = $data['choices'][0]['message']['content'];
+    if ($try_groq) {
+        $groq_messages = [["role" => "system", "content" => $system_prompt]];
+        foreach ($past_msgs as $pm) {
+            $groq_messages[] = ["role" => $pm['role'], "content" => $pm['content']];
         }
-    } else {
-        $ai_reply = "Personal AI Assistant is currently operating in offline mode or waiting for Groq key validation. Let me know what you would like to structure next!";
+        foreach (array_values(array_unique([$model, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'])) as $cand_m) {
+            $ch = curl_init("https://api.groq.com/openai/v1/chat/completions");
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => json_encode(["model" => $cand_m, "messages" => $groq_messages, "temperature" => 0.45, "max_tokens" => 2048]),
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_HTTPHEADER => ["Authorization: Bearer " . $groq_key, "Content-Type: application/json", "User-Agent: Mozilla/5.0"]
+            ]);
+            $response = curl_exec($ch);
+            $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($http_code === 200 && $response) {
+                $data = json_decode($response, true);
+                if (!empty($data['choices'][0]['message']['content'])) {
+                    $raw_reply = trim($data['choices'][0]['message']['content']);
+                    $provider_used = "Groq Brain ($cand_m)";
+                    $model_used = $cand_m;
+                    $used_cloud = true;
+                    break;
+                }
+            }
+        }
     }
 
-    // 4. Save assistant message
-    $a_stmt = $db->prepare("INSERT INTO personal_ai_messages (conversation_id, role, content, provider_used, model_name) VALUES (:cid, 'assistant', :cnt, 'Groq Cloud Brain', :model)");
-    $a_stmt->execute([':cid' => $conv_id, ':cnt' => $ai_reply, ':model' => $model]);
+    if (!$used_cloud && !empty($gemini_key)) {
+        $g_contents = [];
+        foreach ($past_msgs as $pm) {
+            $g_contents[] = ["role" => ($pm['role'] === 'user' ? 'user' : 'model'), "parts" => [["text" => $pm['content']]]];
+        }
+        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" . urlencode($gemini_key));
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode([
+                "system_instruction" => ["parts" => [["text" => $system_prompt]]],
+                "contents" => $g_contents,
+                "generationConfig" => ["temperature" => 0.45, "maxOutputTokens" => 2048]
+            ]),
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_HTTPHEADER => ["Content-Type: application/json"]
+        ]);
+        $response = curl_exec($ch);
+        $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($http_code === 200 && $response) {
+            $data = json_decode($response, true);
+            $cand_text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
+            if ($cand_text !== '') {
+                $raw_reply = trim($cand_text);
+                $provider_used = "Gemini Brain (gemini-2.5-flash)";
+                $model_used = "gemini-2.5-flash";
+                $used_cloud = true;
+            }
+        }
+    }
 
-    // Update conversation timestamp
-    $upd_conv = $db->prepare("UPDATE personal_ai_conversations SET updated_at = :now WHERE id = :cid");
-    $upd_conv->execute([':now' => date('Y-m-d H:i:s'), ':cid' => $conv_id]);
+    // Parse [[PA_ACTION:{...}]] directives
+    $parsed_actions = [];
+    if ($raw_reply !== '') {
+        if (preg_match_all('/\[\[PA_ACTION:(\{.*?\})\]\]/s', $raw_reply, $m_acts)) {
+            foreach ($m_acts[1] as $j_str) {
+                $decoded = json_decode($j_str, true);
+                if (is_array($decoded) && !empty($decoded['action'])) {
+                    $parsed_actions[] = $decoded;
+                }
+            }
+        }
+        $raw_reply = trim(preg_replace('/\[\[PA_ACTION:\{.*?\}\]\]/s', '', $raw_reply));
+    }
+
+    // Deterministic safety parser for explicit remember/remind/task phrasing
+    if (empty($parsed_actions)) {
+        if (preg_match('/^(?:please\s+)?remind\s+me\s+(?:to\s+)?(.+)$/i', $message, $rm)) {
+            $parsed_actions[] = ["action" => "create_task", "title" => substr(trim($rm[1]), 0, 240), "category" => "reminder", "priority" => "normal"];
+        } elseif (preg_match('/^(?:please\s+)?(?:add|create|schedule|log)\s+(?:a\s+|an\s+)?(?:(?:urgent|high[\s\-]+priority|low[\s\-]+priority|new|quick|personal|business)\s+)?(?:task|todo|to-do|reminder)\s*[:\-]?\s*(.+)$/i', $message, $tm)) {
+            $pri = stripos($message, 'urgent') !== false ? 'urgent' : ((stripos($message, 'high priority') !== false || stripos($message, 'asap') !== false) ? 'high' : 'normal');
+            $parsed_actions[] = ["action" => "create_task", "title" => substr(trim($tm[1]), 0, 240), "category" => "task", "priority" => $pri];
+        } elseif (preg_match('/^(?:please\s+)?(?:remember(?:\s+that)?|save\s+(?:this\s+)?(?:info|note|detail|fact)|note\s+that|fyi)\s*[:\-]?\s*(.+)$/i', $message, $mm)) {
+            $fact = trim($mm[1]);
+            $k = substr(trim(preg_replace('/[^a-z0-9]+/', '_', strtolower(implode(' ', array_slice(explode(' ', $fact), 0, 5)))), '_'), 0, 60) ?: ('note_' . time());
+            $parsed_actions[] = ["action" => "save_memory", "key" => $k, "value" => $fact, "category" => "personal_note"];
+        }
+    }
+
+    // Execute parsed actions
+    $actions_taken = [];
+    $now = date('Y-m-d H:i:s');
+    foreach ($parsed_actions as $act) {
+        $kind = strtolower((string)($act['action'] ?? ''));
+        try {
+            if ($kind === 'save_memory' && !empty($act['key']) && isset($act['value'])) {
+                $k = substr(trim(preg_replace('/[^a-z0-9]+/', '_', strtolower((string)$act['key'])), '_'), 0, 90);
+                $v = trim((string)$act['value']);
+                $c = substr(trim((string)($act['category'] ?? 'personal_note')), 0, 45);
+                if ($k !== '' && $v !== '') {
+                    $chk = $db->prepare("SELECT id FROM personal_ai_memories WHERE `key` = :k LIMIT 1");
+                    $chk->execute([':k' => $k]);
+                    if ($chk->fetchColumn()) {
+                        $db->prepare("UPDATE personal_ai_memories SET `value` = :v, category = :c, is_active = 1, updated_at = :now WHERE `key` = :k")
+                           ->execute([':v' => $v, ':c' => $c, ':now' => $now, ':k' => $k]);
+                    } else {
+                        $db->prepare("INSERT INTO personal_ai_memories (`key`, `value`, category, is_active, updated_at) VALUES (:k, :v, :c, 1, :now)")
+                           ->execute([':k' => $k, ':v' => $v, ':c' => $c, ':now' => $now]);
+                    }
+                    $actions_taken[] = ["type" => "memory_saved", "label" => "Remembered: $k", "key" => $k, "value" => $v, "category" => $c];
+                }
+            } elseif ($kind === 'create_task' && !empty($act['title'])) {
+                $t_title = substr(trim((string)$act['title']), 0, 250);
+                $t_desc = trim((string)($act['description'] ?? ''));
+                $t_cat = substr(trim((string)($act['category'] ?? 'task')), 0, 45);
+                $t_pri = substr(trim((string)($act['priority'] ?? 'normal')), 0, 20);
+                $t_due = substr(trim((string)($act['due_at'] ?? '')), 0, 95);
+                $db->prepare("INSERT INTO personal_ai_tasks (title, description, category, priority, status, due_at, created_at, updated_at) VALUES (:t, :d, :c, :p, 'pending', :due, :ca, :ua)")
+                   ->execute([':t' => $t_title, ':d' => $t_desc ?: null, ':c' => $t_cat, ':p' => $t_pri, ':due' => $t_due ?: null, ':ca' => $now, ':ua' => $now]);
+                $tid = (int)$db->lastInsertId();
+                $actions_taken[] = ["type" => "task_created", "label" => "Task #$tid: $t_title", "task_id" => $tid, "title" => $t_title, "due_at" => $t_due ?: null, "priority" => $t_pri];
+            } elseif ($kind === 'complete_task' || $kind === 'update_task') {
+                $target_id = !empty($act['task_id']) ? (int)$act['task_id'] : 0;
+                $target_row = null;
+                if ($target_id > 0) {
+                    $st = $db->prepare("SELECT * FROM personal_ai_tasks WHERE id = :id LIMIT 1");
+                    $st->execute([':id' => $target_id]);
+                    $target_row = $st->fetch(PDO::FETCH_ASSOC);
+                } elseif (!empty($act['title'])) {
+                    $st = $db->prepare("SELECT * FROM personal_ai_tasks WHERE LOWER(title) LIKE :t ORDER BY id DESC LIMIT 1");
+                    $st->execute([':t' => '%' . strtolower(trim((string)$act['title'])) . '%']);
+                    $target_row = $st->fetch(PDO::FETCH_ASSOC);
+                }
+                if ($target_row) {
+                    $next_st = ($kind === 'complete_task') ? 'completed' : strtolower(trim((string)($act['status'] ?? $target_row['status'])));
+                    $next_pri = strtolower(trim((string)($act['priority'] ?? $target_row['priority'])));
+                    $next_due = isset($act['due_at']) ? trim((string)$act['due_at']) : $target_row['due_at'];
+                    $comp_at = ($next_st === 'completed') ? $now : null;
+                    $db->prepare("UPDATE personal_ai_tasks SET status = :s, priority = :p, due_at = :d, completed_at = :ca, updated_at = :ua WHERE id = :id")
+                       ->execute([':s' => $next_st, ':p' => $next_pri, ':d' => $next_due ?: null, ':ca' => $comp_at, ':ua' => $now, ':id' => $target_row['id']]);
+                    $actions_taken[] = [
+                        "type" => ($next_st === 'completed' ? 'task_completed' : 'task_updated'),
+                        "label" => ($next_st === 'completed' ? 'Done' : 'Updated') . " #" . $target_row['id'] . ": " . $target_row['title'],
+                        "task_id" => (int)$target_row['id'],
+                        "title" => $target_row['title'],
+                        "status" => $next_st
+                    ];
+                }
+            } elseif ($kind === 'delete_memory' && !empty($act['key'])) {
+                $k = substr(trim(preg_replace('/[^a-z0-9]+/', '_', strtolower((string)$act['key'])), '_'), 0, 90);
+                $db->prepare("DELETE FROM personal_ai_memories WHERE `key` = :k")->execute([':k' => $k]);
+                $actions_taken[] = ["type" => "memory_deleted", "label" => "Forgot: $k", "key" => $k];
+            }
+        } catch (Exception $e) {}
+    }
+
+    if ($raw_reply !== '') {
+        $ai_reply = $raw_reply;
+    } elseif (!empty($actions_taken)) {
+        $labels = array_map(fn($a) => "✅ " . $a['label'], $actions_taken);
+        $ai_reply = "Done, Sir. I have saved that cleanly:\n\n" . implode("\n", $labels);
+    } elseif (preg_match('/briefing|today|tasks|todo|schedule/i', $message)) {
+        $ai_reply = "Here is your live Personal Assistant snapshot, Hafiz:\n\n**Pending Tasks:**\n$task_ctx\n\n**Saved Info & Memory:**\n$mem_ctx";
+    } else {
+        $ai_reply = "Ready to assist, Sir. Share any notes, contacts, tasks, or reminders and I will remember and organize them for you.";
+    }
+
+    $a_stmt = $db->prepare("INSERT INTO personal_ai_messages (conversation_id, role, content, provider_used, model_name) VALUES (:cid, 'assistant', :cnt, :prov, :model)");
+    $a_stmt->execute([':cid' => $conv_id, ':cnt' => $ai_reply, ':prov' => $provider_used, ':model' => $model_used]);
+
+    $db->prepare("UPDATE personal_ai_conversations SET updated_at = :now WHERE id = :cid")->execute([':now' => $now, ':cid' => $conv_id]);
 
     echo json_encode([
         "success" => true,
         "reply" => $ai_reply,
         "response" => $ai_reply,
         "conversation_id" => $conv_id,
-        "provider_used" => "Groq Cloud Brain",
-        "model_name" => $model,
-        "fallback_used" => ($http_code !== 200),
+        "provider_used" => $provider_used,
+        "model_name" => $model_used,
+        "fallback_used" => !$used_cloud,
+        "actions_taken" => $actions_taken,
         "audio_base64" => null
     ]);
     exit;
@@ -3003,6 +3184,100 @@ if (preg_match('#^personal-ai/memory/([a-zA-Z0-9_\-]+)$#', $sub_path, $matches) 
     $stmt = $db->prepare("DELETE FROM personal_ai_memories WHERE `key` = :k");
     $stmt->execute([':k' => $key]);
     echo json_encode(["success" => true, "message" => "Memory item deleted."]);
+    exit;
+}
+
+// --- GET /api/personal-ai/tasks ---
+if ($sub_path === 'personal-ai/tasks' && $method === 'GET') {
+    $status = trim((string)($_GET['status'] ?? 'all'));
+    $sql = "SELECT * FROM personal_ai_tasks";
+    $params = [];
+    if ($status !== '' && $status !== 'all') {
+        $sql .= " WHERE status = :st";
+        $params[':st'] = $status;
+    }
+    $sql .= " ORDER BY CASE WHEN status = 'completed' THEN 1 ELSE 0 END ASC, id DESC";
+    $st = $db->prepare($sql);
+    $st->execute($params);
+    echo json_encode(["success" => true, "tasks" => $st->fetchAll(PDO::FETCH_ASSOC) ?: []]);
+    exit;
+}
+
+// --- POST /api/personal-ai/tasks ---
+if ($sub_path === 'personal-ai/tasks' && $method === 'POST') {
+    $title = trim((string)($body['title'] ?? ''));
+    if ($title === '') {
+        http_response_code(400);
+        echo json_encode(["detail" => "Task title is required."]);
+        exit;
+    }
+    $now = date('Y-m-d H:i:s');
+    $st = $db->prepare("INSERT INTO personal_ai_tasks (title, description, category, priority, status, due_at, created_at, updated_at) VALUES (:t, :d, :c, :p, 'pending', :due, :ca, :ua)");
+    $st->execute([
+        ':t' => substr($title, 0, 250),
+        ':d' => trim((string)($body['description'] ?? '')) ?: null,
+        ':c' => trim((string)($body['category'] ?? 'task')) ?: 'task',
+        ':p' => trim((string)($body['priority'] ?? 'normal')) ?: 'normal',
+        ':due' => trim((string)($body['due_at'] ?? '')) ?: null,
+        ':ca' => $now,
+        ':ua' => $now
+    ]);
+    $id = (int)$db->lastInsertId();
+    $row = $db->query("SELECT * FROM personal_ai_tasks WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+    echo json_encode(["success" => true, "task" => $row]);
+    exit;
+}
+
+// --- PATCH /api/personal-ai/tasks/{id} ---
+if (preg_match('#^personal-ai/tasks/(\d+)$#', $sub_path, $matches) && ($method === 'PATCH' || $method === 'PUT')) {
+    $id = (int)$matches[1];
+    $chk = $db->prepare("SELECT * FROM personal_ai_tasks WHERE id = :id LIMIT 1");
+    $chk->execute([':id' => $id]);
+    $row = $chk->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Task not found"]);
+        exit;
+    }
+    $now = date('Y-m-d H:i:s');
+    $title = isset($body['title']) && trim((string)$body['title']) !== '' ? substr(trim((string)$body['title']), 0, 250) : $row['title'];
+    $desc = array_key_exists('description', $body) ? (trim((string)$body['description']) ?: null) : $row['description'];
+    $cat = isset($body['category']) ? trim((string)$body['category']) : $row['category'];
+    $pri = isset($body['priority']) ? trim((string)$body['priority']) : $row['priority'];
+    $status = isset($body['status']) ? strtolower(trim((string)$body['status'])) : $row['status'];
+    $due = array_key_exists('due_at', $body) ? (trim((string)$body['due_at']) ?: null) : $row['due_at'];
+    $comp_at = ($status === 'completed') ? ($row['completed_at'] ?: $now) : null;
+
+    $upd = $db->prepare("UPDATE personal_ai_tasks SET title = :t, description = :d, category = :c, priority = :p, status = :s, due_at = :due, completed_at = :ca, updated_at = :ua WHERE id = :id");
+    $upd->execute([':t' => $title, ':d' => $desc, ':c' => $cat, ':p' => $pri, ':s' => $status, ':due' => $due, ':ca' => $comp_at, ':ua' => $now, ':id' => $id]);
+    $chk->execute([':id' => $id]);
+    echo json_encode(["success" => true, "task" => $chk->fetch(PDO::FETCH_ASSOC)]);
+    exit;
+}
+
+// --- DELETE /api/personal-ai/tasks/{id} ---
+if (preg_match('#^personal-ai/tasks/(\d+)$#', $sub_path, $matches) && $method === 'DELETE') {
+    $id = (int)$matches[1];
+    $db->prepare("DELETE FROM personal_ai_tasks WHERE id = :id")->execute([':id' => $id]);
+    echo json_encode(["success" => true, "message" => "Task removed."]);
+    exit;
+}
+
+// --- GET /api/personal-ai/assistant/briefing ---
+if ($sub_path === 'personal-ai/assistant/briefing' && $method === 'GET') {
+    $pending = (int)$db->query("SELECT COUNT(*) FROM personal_ai_tasks WHERE status != 'completed'")->fetchColumn();
+    $urgent = (int)$db->query("SELECT COUNT(*) FROM personal_ai_tasks WHERE status != 'completed' AND priority IN ('urgent','high')")->fetchColumn();
+    $mems = (int)$db->query("SELECT COUNT(*) FROM personal_ai_memories WHERE is_active = 1")->fetchColumn();
+    $projects = (int)$db->query("SELECT COUNT(*) FROM client_projects")->fetchColumn();
+    $meetings = (int)$db->query("SELECT COUNT(*) FROM meeting_bookings")->fetchColumn();
+    echo json_encode([
+        "success" => true,
+        "pending_tasks" => $pending,
+        "urgent_tasks" => $urgent,
+        "memories_count" => $mems,
+        "client_projects" => $projects,
+        "meeting_bookings" => $meetings
+    ]);
     exit;
 }
 
