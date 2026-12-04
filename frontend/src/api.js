@@ -1,3 +1,13 @@
+import {
+  fetchStorefrontAllPagesFromSupabase,
+  fetchStorefrontInfoFromSupabase,
+  fetchStorefrontPageFromSupabase,
+  fetchStorefrontProjectsFromSupabase,
+  fetchStorefrontReviewsFromSupabase,
+  fetchStorefrontServicesFromSupabase,
+  fetchStorefrontSocialLinksFromSupabase,
+} from './supabaseClient';
+
 export function getApiBaseUrl() {
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname || '';
@@ -406,17 +416,25 @@ export async function generateGroqPitch(payload) {
 // -------------------------------------------------------------
 
 export async function fetchPortfolioInfo() {
-  const res = await fetch(`${BASE_URL}/portfolio/info`);
-  return await safeJson(res);
+  try {
+    const res = await fetch(`${BASE_URL}/portfolio/info`);
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (data && data.business_name) return data;
+    }
+  } catch (e) {}
+  return await fetchStorefrontInfoFromSupabase();
 }
 
 export async function fetchPortfolioServices() {
   try {
     const res = await fetch(`${BASE_URL}/portfolio/services`);
-    return await safeJson(res);
-  } catch (e) {
-    return [];
-  }
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (Array.isArray(data) && data.length > 0) return data;
+    }
+  } catch (e) {}
+  return await fetchStorefrontServicesFromSupabase();
 }
 
 export async function createPortfolioService(payload) {
@@ -459,10 +477,12 @@ export async function fetchPortfolioProjects(serviceId = null) {
     : `${BASE_URL}/portfolio/projects`;
   try {
     const res = await fetch(url);
-    return await safeJson(res);
-  } catch (e) {
-    return [];
-  }
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (Array.isArray(data) && data.length > 0) return data;
+    }
+  } catch (e) {}
+  return await fetchStorefrontProjectsFromSupabase(serviceId);
 }
 
 export async function createPortfolioProject(payload) {
@@ -493,10 +513,12 @@ export async function deletePortfolioProject(id) {
 export async function fetchPortfolioReviews() {
   try {
     const res = await fetch(`${BASE_URL}/portfolio/reviews`);
-    return await safeJson(res);
-  } catch (e) {
-    return [];
-  }
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (Array.isArray(data) && data.length > 0) return data;
+    }
+  } catch (e) {}
+  return await fetchStorefrontReviewsFromSupabase();
 }
 
 export async function createPortfolioReview(payload) {
@@ -518,10 +540,12 @@ export async function deletePortfolioReview(id) {
 export async function fetchPortfolioSocialLinks() {
   try {
     const res = await fetch(`${BASE_URL}/portfolio/social-links`);
-    return await safeJson(res);
-  } catch (e) {
-    return [];
-  }
+    if (res.ok) {
+      const data = await safeJson(res);
+      if (Array.isArray(data) && data.length > 0) return data;
+    }
+  } catch (e) {}
+  return await fetchStorefrontSocialLinksFromSupabase();
 }
 
 export async function addPortfolioSocialLink(payload) {
@@ -719,6 +743,13 @@ export async function fetchAllPagesContent() {
     console.warn('Could not fetch server page content:', e.message);
   }
 
+  if (!serverData || Object.keys(serverData).length === 0) {
+    const supaPages = await fetchStorefrontAllPagesFromSupabase();
+    if (supaPages && Object.keys(supaPages).length > 0) {
+      serverData = supaPages;
+    }
+  }
+
   // Merge any locally saved page edits
   const pageKeys = ['home', 'services', 'projects', 'reviews', 'about', 'contact', 'global'];
   for (const key of pageKeys) {
@@ -746,6 +777,10 @@ export async function fetchPageContent(pageKey) {
       pageData = await safeJson(res);
     }
   } catch (e) {}
+
+  if (!pageData) {
+    pageData = await fetchStorefrontPageFromSupabase(pageKey);
+  }
 
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(`har_page_content_${pageKey}`) : null;
   if (saved) {
