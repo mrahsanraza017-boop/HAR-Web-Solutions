@@ -5141,6 +5141,116 @@ if ($sub_path === 'auth/me') {
 }
 
 // ==========================================
+// D2. META WHATSAPP CLOUD API WEBHOOKS
+// ==========================================
+if ($sub_path === 'webhooks/whatsapp') {
+    $configured_token = trim(
+        get_sys_config($db, 'whatsapp_verify_token', '')
+        ?: get_environment_config('WHATSAPP_VERIFY_TOKEN')
+        ?: get_environment_config('META_WEBHOOK_VERIFY_TOKEN')
+        ?: 'har_whatsapp_verify_token_2026'
+    );
+
+    if ($method === 'GET') {
+        $hub_mode = trim((string)($_GET['hub_mode'] ?? $_GET['hub.mode'] ?? ''));
+        $hub_token = trim((string)($_GET['hub_verify_token'] ?? $_GET['hub.verify_token'] ?? ''));
+        $hub_challenge = (string)($_GET['hub_challenge'] ?? $_GET['hub.challenge'] ?? '');
+
+        header('Content-Type: text/plain; charset=utf-8');
+        if ($hub_mode !== 'subscribe') {
+            http_response_code(400);
+            echo 'Invalid hub.mode';
+            exit;
+        }
+        if ($hub_token === '' || !hash_equals($configured_token, $hub_token)) {
+            http_response_code(403);
+            echo 'Verification failed';
+            exit;
+        }
+        http_response_code(200);
+        echo $hub_challenge;
+        exit;
+    }
+
+    if ($method === 'POST') {
+        $app_secret = trim(
+            get_sys_config($db, 'whatsapp_app_secret', '')
+            ?: get_environment_config('WHATSAPP_APP_SECRET')
+            ?: get_environment_config('META_WEBHOOK_APP_SECRET')
+            ?: ''
+        );
+        if ($app_secret !== '') {
+            $sig = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
+            if (strpos($sig, 'sha256=') !== 0) {
+                http_response_code(403);
+                echo 'Invalid signature';
+                exit;
+            }
+            $expected = substr($sig, 7);
+            $computed = hash_hmac('sha256', $raw_input ?? '', $app_secret);
+            if (!hash_equals($computed, $expected)) {
+                http_response_code(403);
+                echo 'Invalid signature';
+                exit;
+            }
+        }
+
+        $processed = 0;
+        if (($body['object'] ?? '') === 'whatsapp_business_account' && !empty($body['entry']) && is_array($body['entry'])) {
+            foreach ($body['entry'] as $entry) {
+                foreach (($entry['changes'] ?? []) as $change) {
+                    $val = $change['value'] ?? [];
+                    $contacts = [];
+                    foreach (($val['contacts'] ?? []) as $c) {
+                        if (!empty($c['wa_id'])) {
+                            $contacts[$c['wa_id']] = $c['profile']['name'] ?? 'Customer';
+                        }
+                    }
+                    foreach (($val['messages'] ?? []) as $msg) {
+                        $processed++;
+                        $from = preg_replace('/[^0-9]/', '', (string)($msg['from'] ?? ''));
+                        $text_body = $msg['text']['body'] ?? ($msg['button']['text'] ?? ('[' . strtoupper((string)($msg['type'] ?? 'message')) . ']'));
+                        if ($from !== '') {
+                            try {
+                                $q = $db->prepare("SELECT id, whatsapp_message_history FROM businesses WHERE REPLACE(REPLACE(COALESCE(phone_e164, phone, ''), '+', ''), ' ', '') LIKE :p LIMIT 1");
+                                $q->execute([':p' => '%' . $from . '%']);
+                                $row = $q->fetch(PDO::FETCH_ASSOC);
+                                if ($row) {
+                                    $hist = json_decode($row['whatsapp_message_history'] ?? '[]', true);
+                                    if (!is_array($hist)) $hist = [];
+                                    $hist[] = [
+                                        'direction' => 'INBOUND',
+                                        'sender_name' => $contacts[$msg['from'] ?? ''] ?? 'Customer',
+                                        'phone' => $msg['from'] ?? $from,
+                                        'content' => $text_body,
+                                        'msg_id' => $msg['id'] ?? null,
+                                        'timestamp' => date('c'),
+                                        'provider' => 'meta_cloud_api',
+                                    ];
+                                    $upd = $db->prepare("UPDATE businesses SET whatsapp_status = 'REPLIED', whatsapp_message_history = :h WHERE id = :id");
+                                    $upd->execute([':h' => json_encode(array_slice($hist, -50)), ':id' => $row['id']]);
+                                }
+                            } catch (Exception $e) {}
+                        }
+                    }
+                    foreach (($val['statuses'] ?? []) as $st) {
+                        $processed++;
+                    }
+                }
+            }
+        }
+
+        http_response_code(200);
+        echo json_encode([
+            "status" => "success",
+            "message" => "EVENT_RECEIVED",
+            "processed_events" => $processed
+        ]);
+        exit;
+    }
+}
+
+// ==========================================
 // E. DEFAULT HEALTH FALLBACK
 // ==========================================
 echo json_encode([

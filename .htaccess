@@ -17,7 +17,7 @@
   RewriteRule ^api$ api/index.php [QSA,L]
 
   # 3. Also route bare backend API paths if called without /api prefix (prevents returning index.html)
-  RewriteCond %{REQUEST_URI} ^/(auth|settings|prospects|stats|portfolio|personal-ai|whatsapp|research|export)/ [NC]
+  RewriteCond %{REQUEST_URI} ^/(auth|settings|prospects|stats|portfolio|personal-ai|whatsapp|research|export|webhooks)(/|$) [NC]
   RewriteRule ^(.*)$ api/index.php [QSA,L]
 
   # 4. Allow existing physical files to be served directly (assets, images, scripts, .well-known, etc.)

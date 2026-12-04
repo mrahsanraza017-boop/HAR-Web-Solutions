@@ -17,12 +17,16 @@
   RewriteRule ^api$ api/index.php [QSA,L]
 
   # 3. Also route bare backend API paths if called without /api prefix (prevents returning index.html)
-  RewriteCond %{REQUEST_URI} ^/(auth|settings|prospects|stats|portfolio|personal-ai|whatsapp|research|export)/ [NC]
+  RewriteCond %{REQUEST_URI} ^/(auth|settings|prospects|stats|portfolio|personal-ai|whatsapp|research|export|webhooks)(/|$) [NC]
   RewriteRule ^(.*)$ api/index.php [QSA,L]
 
   # 4. Allow existing physical files to be served directly (assets, images, scripts, .well-known, etc.)
   RewriteCond %{REQUEST_FILENAME} -f
   RewriteRule ^ - [L]
+
+  # 4b. Fallback media assets in frontend/dist/ if not copied to root
+  RewriteCond %{DOCUMENT_ROOT}/frontend/dist/$1 -f
+  RewriteRule ^([^/]+\.(?:mp4|jpg|jpeg|png|webp))$ frontend/dist/$1 [L,NC]
 
   # 5. Allow existing physical directories except /api
   RewriteCond %{REQUEST_FILENAME} -d
