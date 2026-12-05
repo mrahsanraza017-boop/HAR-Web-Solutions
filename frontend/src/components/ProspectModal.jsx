@@ -111,7 +111,7 @@ export default function ProspectModal({ prospect, onClose }) {
                   ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
                   : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
               }`}>
-                {prospect.website_status.replace('_', ' ')}
+                {(prospect.website_status || 'UNCERTAIN').replace(/_/g, ' ')}
               </span>
               <span className="text-xs text-slate-400">
                 {prospect.country_name}
@@ -357,7 +357,7 @@ export default function ProspectModal({ prospect, onClose }) {
                   <AlertCircle className="w-3 h-3" /> Problems Faced Without Website
                 </h5>
                 <ul className="text-xs space-y-1.5 text-slate-300">
-                  {(oppDossier.problems_faced_without_website || [
+                  {(Array.isArray(oppDossier.problems_faced_without_website) ? oppDossier.problems_faced_without_website : [
                     'Invisible to organic Google searches in local metro area',
                     'High friction phone-only quote intake',
                     'Zero digital lead automation or conversion tracking'
@@ -376,7 +376,7 @@ export default function ProspectModal({ prospect, onClose }) {
                   <CheckCircle className="w-3 h-3" /> Recommended High-ROI Website Features
                 </h5>
                 <ul className="text-xs space-y-1.5 text-slate-300">
-                  {(oppDossier.recommended_features || [
+                  {(Array.isArray(oppDossier.recommended_features) ? oppDossier.recommended_features : [
                     'Interactive Online Quote Request Form',
                     'Before & After Portfolio Showcase',
                     'Verified Google Reviews Carousel',
@@ -433,7 +433,7 @@ export default function ProspectModal({ prospect, onClose }) {
               Independent Verification Evidence Log ({prospect.evidence?.length || 0} signals)
             </h4>
             <div className="space-y-2">
-              {(prospect.evidence || []).map((ev, i) => (
+              {(Array.isArray(prospect.evidence) ? prospect.evidence : []).map((ev, i) => (
                 <div key={i} className="p-3 rounded-xl bg-slate-800/30 border border-slate-800 text-xs">
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-mono text-[11px] text-sky-400 font-semibold">

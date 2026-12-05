@@ -3,7 +3,7 @@ import Sidebar from './components/Sidebar';
 import LiveResearchBar from './components/LiveResearchBar';
 import ProspectModal from './components/ProspectModal';
 import AdminAuthGuard from './components/AdminAuthGuard';
-import { fetchResearchStatus } from './api';
+import { fetchResearchStatus, BASE_URL } from './api';
 import { Sparkles, Globe, ExternalLink, RefreshCw } from 'lucide-react';
 
 // Code-split / Lazy loaded Admin & Management Pages
@@ -35,6 +35,39 @@ const WhatsAppMessageStudio = lazy(() => import('./pages/whatsapp/WhatsAppMessag
 const WhatsAppConversations = lazy(() => import('./pages/whatsapp/WhatsAppConversations'));
 const WhatsAppFollowups = lazy(() => import('./pages/whatsapp/WhatsAppFollowups'));
 const WhatsAppSettings = lazy(() => import('./pages/whatsapp/WhatsAppSettings'));
+
+class TabErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Failed to render module.' };
+  }
+  componentDidUpdate(prevProps) {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-8 max-w-2xl mx-auto my-8 rounded-3xl bg-slate-900 border border-rose-500/30 text-center space-y-3">
+          <p className="text-sm font-bold text-rose-400">Section encountered a rendering error</p>
+          <p className="text-xs text-slate-400 font-mono">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+          >
+            Retry Module
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function AdminLoadingSpinner() {
   return (
@@ -68,7 +101,7 @@ export default function AdminWorkspace({ isAiAssistant, onExitAdmin }) {
     refreshAgentStatus();
     const interval = setInterval(refreshAgentStatus, 4000);
 
-    const eventSource = new EventSource('/api/research/events');
+    const eventSource = new EventSource(`${BASE_URL}/research/events`);
     eventSource.addEventListener('status_change', (e) => {
       try {
         const data = JSON.parse(e.data);
@@ -187,7 +220,8 @@ export default function AdminWorkspace({ isAiAssistant, onExitAdmin }) {
             </div>
 
             <main className="flex-1 pb-16">
-              <Suspense fallback={<AdminLoadingSpinner />}>
+              <TabErrorBoundary tabKey={activeTab}>
+                <Suspense fallback={<AdminLoadingSpinner />}>
                 {activeTab === 'pages_cms' && <PagesCMS />}
                 {activeTab === 'chat_inbox_manager' && <ChatInboxManager />}
                 {activeTab === 'portfolio_cms' && <PortfolioCMS />}
@@ -224,6 +258,7 @@ export default function AdminWorkspace({ isAiAssistant, onExitAdmin }) {
                 {activeTab === 'wa_followups' && <WhatsAppFollowups />}
                 {activeTab === 'wa_settings' && <WhatsAppSettings />}
               </Suspense>
+              </TabErrorBoundary>
             </main>
           </div>
 

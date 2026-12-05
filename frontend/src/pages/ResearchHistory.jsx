@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { History, Terminal, Radio, RefreshCw, CheckCircle2, AlertTriangle, AlertCircle, Info } from 'lucide-react';
-import { fetchResearchJobs, fetchResearchLogs } from '../api';
+import { fetchResearchJobs, fetchResearchLogs, BASE_URL } from '../api';
 
 export default function ResearchHistory() {
   const [jobs, setJobs] = useState([]);
@@ -13,8 +13,8 @@ export default function ResearchHistory() {
         fetchResearchJobs(),
         fetchResearchLogs(80)
       ]);
-      setJobs(jData);
-      setLogs(lData);
+      setJobs(Array.isArray(jData) ? jData : []);
+      setLogs(Array.isArray(lData) ? lData : []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -25,7 +25,7 @@ export default function ResearchHistory() {
   useEffect(() => {
     loadData();
     // Connect to live SSE event stream
-    const eventSource = new EventSource('/api/research/events');
+    const eventSource = new EventSource(`${BASE_URL}/research/events`);
     
     eventSource.addEventListener('log', (e) => {
       try {
@@ -73,21 +73,25 @@ export default function ResearchHistory() {
         </button>
       </div>
 
+      {(() => {
+        const safeJobs = Array.isArray(jobs) ? jobs : [];
+        const safeLogs = Array.isArray(logs) ? logs : [];
+        return (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Left Column: Research Sessions (1 col) */}
         <div className="lg:col-span-1 space-y-4">
           <h2 className="text-xs font-bold uppercase text-slate-400 tracking-wider">
-            Research Sessions ({jobs.length})
+            Research Sessions ({safeJobs.length})
           </h2>
 
           <div className="space-y-2.5 max-h-[600px] overflow-y-auto">
-            {jobs.length === 0 ? (
+            {safeJobs.length === 0 ? (
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
                 No past jobs recorded yet.
               </div>
             ) : (
-              jobs.map(j => (
+              safeJobs.map(j => (
                 <div key={j.id} className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-white text-xs">
@@ -132,12 +136,12 @@ export default function ResearchHistory() {
           </div>
 
           <div className="p-4 rounded-3xl bg-slate-950 border border-slate-800 font-mono text-xs max-h-[600px] overflow-y-auto space-y-2 shadow-inner">
-            {logs.length === 0 ? (
+            {safeLogs.length === 0 ? (
               <div className="py-12 text-center text-slate-500 italic">
                 Awaiting agent discovery and verification logs...
               </div>
             ) : (
-              logs.map((l, i) => {
+              safeLogs.map((l, i) => {
                 const isSuccess = l.level === 'SUCCESS';
                 const isError = l.level === 'ERROR';
                 const isWarn = l.level === 'WARNING';
@@ -171,6 +175,8 @@ export default function ResearchHistory() {
         </div>
 
       </div>
+        );
+      })()}
 
     </div>
   );

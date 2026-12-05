@@ -26,8 +26,8 @@ export default function HighPriority({ onSelectProspect }) {
         page_size: 50,
         qualified_only: true
       });
-      setLeads(data.items || []);
-      setTotal(data.total || 0);
+      setLeads(Array.isArray(data?.items) ? data.items : []);
+      setTotal(Number(data?.total || 0));
     } catch (e) {
       console.error(e);
     } finally {
@@ -85,7 +85,7 @@ export default function HighPriority({ onSelectProspect }) {
             No high-priority prospects currently indexed. Run autonomous research to discover more.
           </div>
         ) : (
-          leads.map((b) => {
+          (Array.isArray(leads) ? leads : []).map((b) => {
             let oppData = {};
             if (b.opportunity_dossier) {
               try {

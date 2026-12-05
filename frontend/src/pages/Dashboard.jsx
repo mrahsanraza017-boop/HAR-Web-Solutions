@@ -29,8 +29,8 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
         fetchDashboardStats(),
         fetchProspects({ page: 1, page_size: 8, qualified_only: true })
       ]);
-      setStats(sData);
-      setRecentProspects(pData.items || []);
+      setStats(sData && typeof sData === 'object' ? sData : null);
+      setRecentProspects(Array.isArray(pData?.items) ? pData.items : []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -228,7 +228,7 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {recentProspects.map((b) => (
+              {(Array.isArray(recentProspects) ? recentProspects : []).map((b) => (
                 <tr 
                   key={b.id} 
                   className="hover:bg-slate-800/40 transition-colors group cursor-pointer"
@@ -285,7 +285,7 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
                         ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
                         : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
                     }`}>
-                      {b.website_status.replace('_', ' ')}
+                      {(b.website_status || 'NO_WEBSITE').replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">

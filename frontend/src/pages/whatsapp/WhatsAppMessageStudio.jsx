@@ -37,7 +37,7 @@ export default function WhatsAppMessageStudio() {
     setLoading(true);
     try {
       const items = await fetchWhatsAppQueue(filterStatus || undefined, 100);
-      setQueue(items || []);
+      setQueue(Array.isArray(items) ? items : []);
     } catch (err) {
       console.error(err);
     } finally {

@@ -94,8 +94,7 @@ export async function safeJson(res) {
 
 export async function fetchDashboardStats() {
   const res = await fetch(`${BASE_URL}/stats/dashboard`);
-  if (!res.ok) throw new Error('Failed to fetch dashboard stats');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function fetchProspects(params = {}) {
@@ -106,30 +105,36 @@ export async function fetchProspects(params = {}) {
     }
   });
   const res = await fetch(`${BASE_URL}/prospects?${query.toString()}`);
-  if (!res.ok) throw new Error('Failed to fetch prospects');
-  return res.json();
+  const data = await safeJson(res);
+  if (Array.isArray(data)) {
+    return { items: data, total: data.length, page: 1, page_size: data.length || 20, total_pages: 1 };
+  }
+  return {
+    ...(data && typeof data === 'object' ? data : {}),
+    items: Array.isArray(data?.items) ? data.items : [],
+    total: Number(data?.total || 0),
+    page: Number(data?.page || 1),
+    total_pages: Number(data?.total_pages || 1)
+  };
 }
 
 export async function fetchProspectDetail(id) {
   const res = await fetch(`${BASE_URL}/prospects/${id}`);
-  if (!res.ok) throw new Error('Failed to fetch prospect details');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function clearAllProspects() {
   const res = await fetch(`${BASE_URL}/prospects/clear-all`, {
     method: 'DELETE'
   });
-  if (!res.ok) throw new Error('Failed to delete leads');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function deleteProspect(id) {
   const res = await fetch(`${BASE_URL}/prospects/${id}`, {
     method: 'DELETE'
   });
-  if (!res.ok) throw new Error('Failed to delete lead');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function startResearch(config) {
@@ -138,44 +143,45 @@ export async function startResearch(config) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(config)
   });
-  if (!res.ok) throw new Error('Failed to start research');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function pauseResearch() {
   const res = await fetch(`${BASE_URL}/research/pause`, { method: 'POST' });
-  if (!res.ok) throw new Error('Failed to pause research');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function resumeResearch() {
   const res = await fetch(`${BASE_URL}/research/resume`, { method: 'POST' });
-  if (!res.ok) throw new Error('Failed to resume research');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function stopResearch() {
   const res = await fetch(`${BASE_URL}/research/stop`, { method: 'POST' });
-  if (!res.ok) throw new Error('Failed to stop research');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function fetchResearchStatus() {
   const res = await fetch(`${BASE_URL}/research/status`);
-  if (!res.ok) throw new Error('Failed to fetch research status');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function fetchResearchLogs(limit = 60) {
   const res = await fetch(`${BASE_URL}/research/logs?limit=${limit}`);
-  if (!res.ok) throw new Error('Failed to fetch logs');
-  return res.json();
+  const data = await safeJson(res);
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.logs)) return data.logs;
+  return [];
 }
 
 export async function fetchResearchJobs() {
   const res = await fetch(`${BASE_URL}/research/jobs`);
-  if (!res.ok) throw new Error('Failed to fetch jobs');
-  return res.json();
+  const data = await safeJson(res);
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.jobs)) return data.jobs;
+  return [];
 }
 
 export async function fetchSettings() {
@@ -259,14 +265,12 @@ export function getExportExcelUrl(params = {}) {
 // WhatsApp Automation APIs
 export async function fetchWhatsAppStats() {
   const res = await fetch(`${BASE_URL}/whatsapp/stats`);
-  if (!res.ok) throw new Error('Failed to fetch WhatsApp stats');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function fetchWhatsAppSettings() {
   const res = await fetch(`${BASE_URL}/whatsapp/settings`);
-  if (!res.ok) throw new Error('Failed to fetch WhatsApp settings');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function updateWhatsAppSettings(payload) {
@@ -275,30 +279,26 @@ export async function updateWhatsAppSettings(payload) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error('Failed to update WhatsApp settings');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function verifyWhatsAppNumber(businessId) {
   const res = await fetch(`${BASE_URL}/whatsapp/verify/${businessId}`, {
     method: 'POST'
   });
-  if (!res.ok) throw new Error('Failed to verify phone number');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function verifyAllWhatsAppNumbers() {
   const res = await fetch(`${BASE_URL}/whatsapp/verify-all`, {
     method: 'POST'
   });
-  if (!res.ok) throw new Error('Failed to bulk verify numbers');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function previewWhatsAppPitch(businessId) {
   const res = await fetch(`${BASE_URL}/whatsapp/preview/${businessId}`);
-  if (!res.ok) throw new Error('Failed to preview pitch');
-  return res.json();
+  return safeJson(res);
 }
 
 export async function sendWhatsAppMessage(businessId, message = null) {
@@ -307,11 +307,7 @@ export async function sendWhatsAppMessage(businessId, message = null) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message })
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to send WhatsApp message');
-  }
-  return res.json();
+  return safeJson(res);
 }
 
 export async function startWhatsAppCampaign(payload = {}) {
@@ -320,8 +316,7 @@ export async function startWhatsAppCampaign(payload = {}) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error('Failed to start WhatsApp campaign');
-  return res.json();
+  return safeJson(res);
 }
 
 // Groq AI Chatbot APIs
@@ -934,7 +929,8 @@ export async function manualImportWhatsAppLead(data) {
 export async function fetchWhatsAppQueue(status, limit = 50, offset = 0) {
   const query = new URLSearchParams({ limit, offset });
   if (status) query.append('status', status);
-  return waRequest(`/queue?${query.toString()}`);
+  const data = await waRequest(`/queue?${query.toString()}`);
+  return Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
 }
 
 export async function fetchWhatsAppQueueStats() {
@@ -987,7 +983,8 @@ export async function generateWhatsAppPitch(payload) {
 
 export async function fetchWhatsAppConversations(status) {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return waRequest(`/conversations${query}`);
+  const data = await waRequest(`/conversations${query}`);
+  return Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
 }
 
 export async function fetchWhatsAppThread(leadId) {
@@ -1010,7 +1007,8 @@ export async function fetchWhatsAppFollowUps(status, onlyOverdue = false) {
   const query = new URLSearchParams();
   if (status) query.append('status', status);
   if (onlyOverdue) query.append('only_overdue', 'true');
-  return waRequest(`/followups?${query.toString()}`);
+  const data = await waRequest(`/followups?${query.toString()}`);
+  return Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []);
 }
 
 export async function scheduleWhatsAppFollowUp(payload) {

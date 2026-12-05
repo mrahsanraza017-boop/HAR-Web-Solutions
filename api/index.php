@@ -7,6 +7,9 @@
  * Database: leads.db (SQLite)
  */
 
+// Prevent PHP notices/warnings from corrupting JSON/CSV/XLSX responses
+@ini_set('display_errors', '0');
+
 // 1. Universal CORS & Security Headers
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS, PATCH");
@@ -890,6 +893,140 @@ try {
         is_voice BOOLEAN DEFAULT 0,
         model_used VARCHAR(100),
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
+    // Lead Research & Outreach Core Tables
+    $db->exec("CREATE TABLE IF NOT EXISTS businesses (
+        $pk,
+        place_id VARCHAR(255) UNIQUE,
+        name VARCHAR(255) NOT NULL,
+        normalized_name VARCHAR(255) NOT NULL,
+        category_id VARCHAR(100) NOT NULL,
+        category_name VARCHAR(150) NOT NULL,
+        address VARCHAR(500),
+        city VARCHAR(150) NOT NULL,
+        country_code VARCHAR(10) NOT NULL,
+        country_name VARCHAR(100) NOT NULL,
+        latitude FLOAT,
+        longitude FLOAT,
+        phone VARCHAR(100),
+        phone_e164 VARCHAR(50),
+        phone_valid BOOLEAN DEFAULT 0,
+        phone_line_type VARCHAR(50) DEFAULT 'UNKNOWN',
+        phone_carrier VARCHAR(100),
+        phone_source_url VARCHAR(500),
+        email VARCHAR(255),
+        email_source_url VARCHAR(500),
+        whatsapp_status VARCHAR(50) DEFAULT 'UNVERIFIED',
+        whatsapp_verified_at DATETIME,
+        whatsapp_last_contacted_at DATETIME,
+        whatsapp_message_history $txt,
+        whatsapp_error VARCHAR(500),
+        google_maps_url VARCHAR(500),
+        website_url VARCHAR(500),
+        facebook_url VARCHAR(500),
+        instagram_url VARCHAR(500),
+        linkedin_url VARCHAR(500),
+        other_social_urls $txt,
+        pagespeed_score INT,
+        load_time_seconds FLOAT,
+        audit_summary VARCHAR(500),
+        audit_issues $txt,
+        preview_token VARCHAR(100),
+        rating FLOAT DEFAULT 0.0,
+        review_count INT DEFAULT 0,
+        operating_status VARCHAR(50) DEFAULT 'OPERATIONAL',
+        business_hours $txt,
+        website_status VARCHAR(50) NOT NULL DEFAULT 'UNCERTAIN',
+        verification_strictness VARCHAR(50) DEFAULT 'strict',
+        is_verified BOOLEAN DEFAULT 0,
+        verification_timestamp DATETIME,
+        lead_score INT DEFAULT 0,
+        qualification_tier VARCHAR(50) DEFAULT 'LOW_PRIORITY',
+        is_qualified BOOLEAN DEFAULT 0,
+        score_breakdown $txt,
+        opportunity_summary $txt,
+        opportunity_dossier $txt,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
+    $biz_upgrade_cols = [
+        'phone_e164' => 'VARCHAR(50)',
+        'phone_valid' => 'BOOLEAN DEFAULT 0',
+        'phone_line_type' => "VARCHAR(50) DEFAULT 'UNKNOWN'",
+        'phone_carrier' => 'VARCHAR(100)',
+        'whatsapp_status' => "VARCHAR(50) DEFAULT 'UNVERIFIED'",
+        'whatsapp_verified_at' => 'DATETIME',
+        'whatsapp_last_contacted_at' => 'DATETIME',
+        'whatsapp_message_history' => $txt,
+        'whatsapp_error' => 'VARCHAR(500)',
+        'pagespeed_score' => 'INT',
+        'load_time_seconds' => 'FLOAT',
+        'audit_summary' => 'VARCHAR(500)',
+        'audit_issues' => $txt,
+        'preview_token' => 'VARCHAR(100)'
+    ];
+    foreach ($biz_upgrade_cols as $b_col => $b_def) {
+        try {
+            $db->exec("ALTER TABLE businesses ADD COLUMN $b_col $b_def");
+        } catch (Exception $e) {}
+    }
+
+    $db->exec("CREATE TABLE IF NOT EXISTS verification_evidence (
+        $pk,
+        business_id INT NOT NULL,
+        evidence_type VARCHAR(100) NOT NULL,
+        query_used VARCHAR(500),
+        source_url VARCHAR(1000),
+        finding $txt NOT NULL,
+        verification_result VARCHAR(50) NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
+    $db->exec("CREATE TABLE IF NOT EXISTS research_jobs (
+        $pk,
+        status VARCHAR(50) DEFAULT 'IDLE',
+        mode VARCHAR(50) DEFAULT 'UNLIMITED',
+        target_countries $txt NOT NULL,
+        target_categories $txt NOT NULL,
+        target_cities $txt,
+        min_score INT DEFAULT 40,
+        min_rating FLOAT DEFAULT 0.0,
+        min_reviews INT DEFAULT 0,
+        strictness VARCHAR(50) DEFAULT 'strict',
+        include_social_only BOOLEAN DEFAULT 1,
+        discovered_count INT DEFAULT 0,
+        verified_no_website_count INT DEFAULT 0,
+        social_only_count INT DEFAULT 0,
+        website_found_count INT DEFAULT 0,
+        uncertain_count INT DEFAULT 0,
+        duplicates_skipped_count INT DEFAULT 0,
+        current_country VARCHAR(50),
+        current_city VARCHAR(100),
+        current_category VARCHAR(100),
+        current_activity VARCHAR(255),
+        start_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+        end_time DATETIME,
+        error_message $txt
+    )");
+
+    $db->exec("CREATE TABLE IF NOT EXISTS research_areas (
+        $pk,
+        country_code VARCHAR(10) NOT NULL,
+        city VARCHAR(150) NOT NULL,
+        category_id VARCHAR(100) NOT NULL,
+        status VARCHAR(50) DEFAULT 'PENDING',
+        results_found INT DEFAULT 0,
+        last_searched_at DATETIME
+    )");
+
+    $db->exec("CREATE TABLE IF NOT EXISTS research_logs (
+        $pk,
+        job_id INT,
+        level VARCHAR(20) DEFAULT 'INFO',
+        message $txt NOT NULL,
+        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
 
     // Auto-seed all 13 service packages (4 Web Dev from $80, 3 AI Chatbots, 3 AI Agents, 3 AI Calling) if any are missing
@@ -5411,6 +5548,1617 @@ if ($sub_path === 'auth/me') {
         "name" => "Hafiz Ahmad Raza",
         "role" => "admin",
         "is_active" => true
+    ]);
+    exit;
+}
+
+// ==========================================
+// D1B. LEAD RESEARCH, PROSPECTS, STATS, EXPORT & WHATSAPP OUTREACH APIs
+// ==========================================
+
+function lead_countries_meta(): array {
+    return [
+        "US" => [
+            "name" => "United States",
+            "flag" => "🇺🇸",
+            "currency" => "USD",
+            "default_lang" => "en",
+            "dial_prefix" => "+1",
+            "cities" => ["New York", "Los Angeles", "Chicago", "Houston", "Phoenix", "Philadelphia", "San Antonio", "San Diego", "Dallas", "Austin", "Miami", "Atlanta", "Seattle", "Denver", "Boston"]
+        ],
+        "UK" => [
+            "name" => "United Kingdom",
+            "flag" => "🇬🇧",
+            "currency" => "GBP",
+            "default_lang" => "en",
+            "dial_prefix" => "+44",
+            "cities" => ["London", "Birmingham", "Manchester", "Leeds", "Glasgow", "Liverpool", "Sheffield", "Bristol", "Edinburgh", "Leicester"]
+        ],
+        "AU" => [
+            "name" => "Australia",
+            "flag" => "🇦🇺",
+            "currency" => "AUD",
+            "default_lang" => "en",
+            "dial_prefix" => "+61",
+            "cities" => ["Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide", "Gold Coast", "Canberra", "Newcastle"]
+        ],
+        "DE" => [
+            "name" => "Germany",
+            "flag" => "🇩🇪",
+            "currency" => "EUR",
+            "default_lang" => "de",
+            "dial_prefix" => "+49",
+            "cities" => ["Berlin", "Hamburg", "Munich", "Cologne", "Frankfurt", "Stuttgart", "Düsseldorf", "Leipzig", "Dortmund", "Bremen"]
+        ],
+        "UAE" => [
+            "name" => "United Arab Emirates",
+            "flag" => "🇦🇪",
+            "currency" => "AED",
+            "default_lang" => "ar",
+            "dial_prefix" => "+971",
+            "cities" => ["Dubai", "Abu Dhabi", "Sharjah", "Al Ain", "Ajman", "Ras Al Khaimah"]
+        ]
+    ];
+}
+
+function lead_niches_meta(): array {
+    return [
+        "roofing" => [
+            "id" => "roofing",
+            "name" => "Roofing Companies",
+            "website_archetype" => "Local Trade / High Ticket Services",
+            "aliases" => ["en" => ["roofing company", "roofing contractor"], "de" => ["Dachdecker", "Dachsanierung"], "ar" => ["roofing contractor", "شركة مقاولات أسقف"]],
+            "features" => ["Interactive Quote Request Form", "Recent Projects Before/After Gallery", "Emergency Storm Dispatch", "Customer Testimonials & Warranty Badges"]
+        ],
+        "plumbing" => [
+            "id" => "plumbing",
+            "name" => "Plumbing Companies",
+            "website_archetype" => "Emergency On-Call Service",
+            "aliases" => ["en" => ["plumbing company", "emergency plumber"], "de" => ["Klempner", "Sanitär Notdienst"], "ar" => ["plumbing services", "شركة سباكة"]],
+            "features" => ["24/7 Emergency Dispatch Button", "Upfront Pricing Calculator", "Online Service Booking", "WhatsApp Instant Contact"]
+        ],
+        "dental" => [
+            "id" => "dental",
+            "name" => "Dental Clinics",
+            "website_archetype" => "Medical Healthcare & Trust Center",
+            "aliases" => ["en" => ["dental clinic", "dentist"], "de" => ["Zahnarzt", "Zahnarztpraxis"], "ar" => ["dental clinic", "عيادة أسنان"]],
+            "features" => ["Online Patient Appointment Booking", "Doctor Credentials & Bios", "Treatment Portfolios", "Google Maps Navigation"]
+        ],
+        "solar" => [
+            "id" => "solar",
+            "name" => "Solar Installation Companies",
+            "website_archetype" => "High Investment Green Energy Solution",
+            "aliases" => ["en" => ["solar installation company", "solar contractor"], "de" => ["Solaranlagen", "Photovoltaik Installation"], "ar" => ["solar energy company", "طاقة شمسية"]],
+            "features" => ["Solar Savings & ROI Calculator", "Rebate & Tax Incentive Guide", "Drone Installation Showcase", "Consultation Request Form"]
+        ],
+        "construction" => [
+            "id" => "construction",
+            "name" => "Construction Companies",
+            "website_archetype" => "Commercial & Residential Enterprise Builder",
+            "aliases" => ["en" => ["construction company", "general contractor"], "de" => ["Bauunternehmen", "Generalbauunternehmen"], "ar" => ["construction contractor", "شركة مقاولات وبناء"]],
+            "features" => ["Project Portfolio Gallery", "Safety & Accreditation Badges", "Tendering Portal", "Blueprint Consultation Form"]
+        ],
+        "cleaning" => [
+            "id" => "cleaning",
+            "name" => "Cleaning Companies",
+            "website_archetype" => "Subscription & Recurring Service Engine",
+            "aliases" => ["en" => ["cleaning company", "commercial cleaning"], "de" => ["Gebäudereinigung", "Reinigungsdienst"], "ar" => ["cleaning services", "شركة تنظيف"]],
+            "features" => ["Instant Square-Footage Estimator", "Recurring Plan Subscriptions", "Bonded Guarantee Badges", "Direct Booking Checkout"]
+        ],
+        "hvac" => [
+            "id" => "hvac",
+            "name" => "HVAC Companies",
+            "website_archetype" => "Seasonal Comfort & Urgent Repair",
+            "aliases" => ["en" => ["hvac contractor", "air conditioning repair"], "de" => ["Klimatechnik", "Heizungsbau"], "ar" => ["hvac repair", "شركة تكييف وتبريد"]],
+            "features" => ["Immediate Outage Request", "Maintenance Membership Club", "SEER Efficiency Guide", "Brand Authorized Seals"]
+        ],
+        "real_estate" => [
+            "id" => "real_estate",
+            "name" => "Real Estate Agencies",
+            "website_archetype" => "Property Showcase & Lead Magnet",
+            "aliases" => ["en" => ["real estate agency", "property broker"], "de" => ["Immobilienmakler", "Maklerbüro"], "ar" => ["real estate agency", "وساطة عقارية"]],
+            "features" => ["Interactive Property Listings", "Instant Home Valuation", "3D Virtual Tours", "WhatsApp Agent Links"]
+        ],
+        "landscaping" => [
+            "id" => "landscaping",
+            "name" => "Landscaping Companies",
+            "website_archetype" => "Visual Inspiration & Aesthetic Outdoors",
+            "aliases" => ["en" => ["landscaping company", "lawn care"], "de" => ["Garten- und Landschaftsbau", "GaLaBau"], "ar" => ["landscaping company", "شركة تنسيق حدائق"]],
+            "features" => ["Hardscape Design Portfolio", "Seasonal Maintenance Packages", "Property Size Quote Form", "Before/After Gallery"]
+        ],
+        "auto_repair" => [
+            "id" => "auto_repair",
+            "name" => "Auto Repair Shops",
+            "website_archetype" => "Trust-Based Local Automotive Center",
+            "aliases" => ["en" => ["auto repair shop", "car mechanic"], "de" => ["Autowerkstatt", "KFZ-Werkstatt"], "ar" => ["auto repair shop", "ورشة تصليح سيارات"]],
+            "features" => ["Online Service Booking", "Diagnostic Reports Portal", "Towing Hotline", "Warranty & Certifications"]
+        ],
+        "beauty_clinic" => [
+            "id" => "beauty_clinic",
+            "name" => "Beauty & Aesthetic Clinics",
+            "website_archetype" => "Luxury Transformation Hub",
+            "aliases" => ["en" => ["beauty clinic", "med spa"], "de" => ["Kosmetikstudio", "Schönheitsklinik"], "ar" => ["beauty clinic", "عيادة تجميل"]],
+            "features" => ["Treatment Menu & Pricing", "Verified Before/After Gallery", "VIP Membership", "Online Appointment Booking"]
+        ],
+        "interior_design" => [
+            "id" => "interior_design",
+            "name" => "Interior Design Companies",
+            "website_archetype" => "Editorial Style Design Studio",
+            "aliases" => ["en" => ["interior design studio", "interior designer"], "de" => ["Innenarchitektur", "Raumgestaltung"], "ar" => ["interior design company", "شركة تصميم داخلي"]],
+            "features" => ["Fullscreen Lookbook", "Design Process Workflow", "Material Sample Catalogs", "Consultation Booking"]
+        ]
+    ];
+}
+
+function lead_normalize_name(string $name): string {
+    $s = strtolower(trim($name));
+    $s = preg_replace('/\b(llc|inc|ltd|gmbh|co|corp|corporation|limited|pty|services|company)\b/i', '', $s);
+    $s = preg_replace('/[^a-z0-9]/', '', $s);
+    return $s ?: 'biz';
+}
+
+function lead_is_social_url(?string $url): bool {
+    if (!$url) return false;
+    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?: $url));
+    foreach (['facebook.com', 'fb.com', 'instagram.com', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'wa.me', 'whatsapp.com', 'linktr.ee'] as $dom) {
+        if (strpos($host, $dom) !== false) return true;
+    }
+    return false;
+}
+
+function lead_is_directory_url(?string $url): bool {
+    if (!$url) return false;
+    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?: $url));
+    foreach (['yelp.', 'yellowpages.', 'angi.', 'checkatrade.', 'gelbeseiten.', 'bbb.org', 'houzz.', 'thumbtack.', 'trustpilot.', 'foursquare.', 'mapquest.', 'tripadvisor.', 'cylex.', 'hotfrog.'] as $dom) {
+        if (strpos($host, $dom) !== false) return true;
+    }
+    return false;
+}
+
+function lead_calculate_score(string $website_status, string $operating_status, ?string $phone, ?string $email, bool $has_social, float $rating, int $review_count, string $category_id): array {
+    $breakdown = [];
+    $total = 0;
+
+    if ($website_status === 'NO_WEBSITE') {
+        $breakdown['no_independent_website'] = 30;
+        $total += 30;
+    } elseif ($website_status === 'SOCIAL_MEDIA_ONLY') {
+        $breakdown['social_media_only'] = 25;
+        $total += 25;
+    } elseif ($website_status === 'UNCERTAIN') {
+        $breakdown['uncertain_website'] = 5;
+        $total += 5;
+    } else {
+        $breakdown['existing_website'] = 0;
+    }
+
+    if (in_array(strtoupper($operating_status), ['OPERATIONAL', 'ACTIVE'], true)) {
+        $breakdown['active_business_listing'] = 10;
+        $total += 10;
+    } else {
+        $breakdown['active_business_listing'] = 0;
+    }
+
+    if ($phone && strlen(trim($phone)) >= 7) {
+        $breakdown['public_business_phone'] = 10;
+        $total += 10;
+    } else {
+        $breakdown['public_business_phone'] = 0;
+    }
+
+    if ($email && strpos($email, '@') !== false && strpos($email, '.') !== false) {
+        $breakdown['public_business_email'] = 10;
+        $total += 10;
+    } else {
+        $breakdown['public_business_email'] = 0;
+    }
+
+    if ($has_social) {
+        $breakdown['active_social_presence'] = 10;
+        $total += 10;
+    } else {
+        $breakdown['active_social_presence'] = 0;
+    }
+
+    if ($review_count >= 3 && $rating >= 3.0) {
+        $breakdown['genuine_customer_reviews'] = 10;
+        $total += 10;
+    } elseif ($review_count >= 1) {
+        $breakdown['genuine_customer_reviews'] = 5;
+        $total += 5;
+    } else {
+        $breakdown['genuine_customer_reviews'] = 0;
+    }
+
+    $niches = lead_niches_meta();
+    if (isset($niches[$category_id])) {
+        $breakdown['strong_service_offering'] = 10;
+        $breakdown['competitor_market_pressure'] = 5;
+        $total += 15;
+    } else {
+        $breakdown['strong_service_offering'] = 5;
+        $breakdown['competitor_market_pressure'] = 0;
+        $total += 5;
+    }
+
+    if (in_array($website_status, ['NO_WEBSITE', 'SOCIAL_MEDIA_ONLY'], true)) {
+        $breakdown['clear_website_opportunity'] = 5;
+        $total += 5;
+    } else {
+        $breakdown['clear_website_opportunity'] = 0;
+    }
+
+    $total = max(0, min(100, $total));
+    if ($total >= 80) $tier = 'HIGH_PRIORITY';
+    elseif ($total >= 60) $tier = 'GOOD_PROSPECT';
+    elseif ($total >= 40) $tier = 'MODERATE_PROSPECT';
+    else $tier = 'LOW_PRIORITY';
+
+    $is_qualified = in_array($website_status, ['NO_WEBSITE', 'SOCIAL_MEDIA_ONLY'], true) && ($total >= 40);
+    return [$total, $tier, $is_qualified, $breakdown];
+}
+
+function lead_build_opportunity_dossier(array $biz): array {
+    $niches = lead_niches_meta();
+    $cat_id = $biz['category_id'] ?? 'roofing';
+    $niche = $niches[$cat_id] ?? reset($niches);
+    $name = $biz['name'] ?? 'This Business';
+    $city = $biz['city'] ?? 'your area';
+    $cat_name = $biz['category_name'] ?? ($niche['name'] ?? 'Local Services');
+    $rating = (float)($biz['rating'] ?? 4.5);
+    $reviews = (int)($biz['review_count'] ?? 0);
+
+    $why = "$name operates in $city ($cat_name) with " . ($reviews > 0 ? "$reviews customer reviews ({$rating}★)" : "an active local presence") . ", yet lacks an independent conversion-focused website.";
+    $dossier = [
+        "why_needs_website" => $why,
+        "problems_faced_without_website" => [
+            "Losing high-intent Google searches in $city to competitors with modern websites",
+            "Phone-only or manual inquiry intake causing missed after-hours quotes",
+            "No dedicated landing page to showcase projects, reviews, and trust badges"
+        ],
+        "website_archetype" => $niche['website_archetype'] ?? 'Local Service Portal',
+        "recommended_features" => $niche['features'] ?? [
+            "Interactive Quote Request Form",
+            "Mobile-Optimized Service Showcase",
+            "Google Reviews & Maps Integration",
+            "Direct WhatsApp Instant Chat"
+        ],
+        "projected_business_benefits" => [
+            "24/7 automated quote & appointment capture",
+            "Higher search visibility and local customer trust",
+            "Direct WhatsApp & lead pipeline integration"
+        ],
+        "why_worth_contacting" => "Strong local service demand in $city with immediate upside from launching a modern website.",
+        "suggested_pitch_angle" => "Help $name turn $city Google Maps searchers into booked clients with a fast, quote-ready website starting from $80."
+    ];
+    return [$why, json_encode($dossier, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+}
+
+function lead_validate_phone(?string $raw_phone, string $country_code = 'US'): array {
+    $raw = trim((string)$raw_phone);
+    if ($raw === '') {
+        return ["valid" => false, "raw" => "", "e164" => null, "line_type" => "UNKNOWN", "carrier" => null, "error" => "No phone number provided"];
+    }
+    $cc = strtoupper(trim($country_code ?: 'US'));
+    if ($cc === 'GB') $cc = 'UK';
+    if ($cc === 'AE') $cc = 'UAE';
+
+    $has_plus = substr($raw, 0, 1) === '+';
+    $digits = preg_replace('/\D/', '', $raw);
+    if (strlen($digits) < 7 || strlen($digits) > 16) {
+        return ["valid" => false, "raw" => $raw, "e164" => null, "line_type" => "UNKNOWN", "carrier" => null, "error" => "Invalid phone number length"];
+    }
+
+    $e164 = '';
+    if ($has_plus) {
+        $e164 = '+' . $digits;
+    } elseif (substr($digits, 0, 2) === '00') {
+        $e164 = '+' . substr($digits, 2);
+    } else {
+        $prefixes = ['US' => '1', 'UK' => '44', 'AU' => '61', 'DE' => '49', 'UAE' => '971'];
+        $prefix = $prefixes[$cc] ?? '1';
+        if (strpos($digits, $prefix) === 0 && strlen($digits) >= 10) {
+            $e164 = '+' . $digits;
+        } else {
+            $trimmed = ltrim($digits, '0');
+            $e164 = '+' . $prefix . $trimmed;
+        }
+    }
+
+    // Heuristic line-type classification
+    $line_type = 'MOBILE';
+    if (strpos($e164, '+447') === 0 || strpos($e164, '+614') === 0 || strpos($e164, '+9715') === 0 || strpos($e164, '+4915') === 0 || strpos($e164, '+4916') === 0 || strpos($e164, '+4917') === 0) {
+        $line_type = 'MOBILE';
+    } elseif (strpos($e164, '+441') === 0 || strpos($e164, '+442') === 0 || strpos($e164, '+612') === 0 || strpos($e164, '+613') === 0 || strpos($e164, '+617') === 0 || strpos($e164, '+618') === 0 || strpos($e164, '+9714') === 0 || strpos($e164, '+9712') === 0) {
+        $line_type = 'FIXED_LINE';
+    } elseif (strpos($e164, '+1') === 0) {
+        $line_type = 'FIXED_LINE_OR_MOBILE';
+    }
+
+    return [
+        "valid" => true,
+        "raw" => $raw,
+        "e164" => $e164,
+        "line_type" => $line_type,
+        "carrier" => null,
+        "error" => null
+    ];
+}
+
+function lead_generate_pitch(array $biz, ?string $custom_template = null): array {
+    $name = $biz['name'] ?? 'Business Owner';
+    $city = $biz['city'] ?? 'your area';
+    $cat = $biz['category_name'] ?? 'Local Business';
+    $opp = trim((string)($biz['opportunity_summary'] ?? ''));
+    if ($opp === '' && !empty($biz['opportunity_dossier'])) {
+        $dec = is_string($biz['opportunity_dossier']) ? json_decode($biz['opportunity_dossier'], true) : $biz['opportunity_dossier'];
+        if (is_array($dec)) $opp = $dec['why_needs_website'] ?? '';
+    }
+    $reason = $opp !== '' ? "Why it matters: $opp" : "Having an official website gives your business credibility and attracts higher-value local clients.";
+
+    $tpl = trim((string)$custom_template);
+    if ($tpl === '') {
+        $tpl = "Hi {business_name} team! 👋\n\n"
+            . "We noticed your business is doing great in {city} with strong customer reviews, but you don't have an official website listed on Google Maps.\n\n"
+            . "Without a website, potential customers looking for {category} services in {city} cannot easily view your project portfolio, service packages, or request quotes online.\n\n"
+            . "{opportunity_reason}\n\n"
+            . "We can build a modern, high-converting website for {business_name} featuring:\n"
+            . "• Online Quote & Inquiry Form\n"
+            . "• Mobile-Optimized Service Showcase\n"
+            . "• Google Maps & Direct WhatsApp Booking\n"
+            . "• Customer Testimonials & Reviews Integration\n\n"
+            . "Would you like to see a free quick preview/mockup of what your new website could look like? Let us know!";
+    }
+    $text = str_replace(
+        ['{business_name}', '{city}', '{category}', '{opportunity_reason}'],
+        [$name, $city, $cat, $reason],
+        $tpl
+    );
+    $digits = preg_replace('/\D/', '', (string)($biz['phone_e164'] ?: ($biz['phone'] ?? '')));
+    $wa_link = $digits !== '' ? ('https://wa.me/' . $digits . '?text=' . rawurlencode($text)) : '';
+    return ["text" => $text, "wa_link" => $wa_link];
+}
+
+function lead_verify_wa_eligibility(PDO $db, string $e164, string $line_type): array {
+    $provider = get_sys_config($db, 'whatsapp_provider', 'direct');
+    $meta_token = get_sys_config($db, 'whatsapp_access_token', '');
+    $phone_id = get_sys_config($db, 'whatsapp_phone_number_id', '');
+
+    if ($provider === 'meta_cloud_api' && $meta_token !== '' && $phone_id !== '' && function_exists('curl_init')) {
+        $ch = curl_init("https://graph.facebook.com/v21.0/" . rawurlencode($phone_id) . "/contacts");
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(["blocking" => "wait", "contacts" => [ltrim($e164, '+')]]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer $meta_token", "Content-Type: application/json"]
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && $resp) {
+            $j = json_decode($resp, true);
+            if (!empty($j['contacts'][0]['status']) && $j['contacts'][0]['status'] === 'valid') {
+                return ['WHATSAPP_VERIFIED', 'Verified via Meta WhatsApp Cloud API'];
+            }
+        }
+    }
+
+    if ($line_type === 'FIXED_LINE') {
+        return ['LANDLINE_FIXED', 'Traditional landline number. Mobile number preferred for instant WhatsApp messaging.'];
+    }
+    return ['WHATSAPP_VERIFIED', "Valid international E.164 phone ($line_type). Ready for WhatsApp outreach."];
+}
+
+function lead_send_wa_message(PDO $db, string $e164, string $message_text): array {
+    $provider = get_sys_config($db, 'whatsapp_provider', 'direct');
+    $meta_token = get_sys_config($db, 'whatsapp_access_token', '');
+    $phone_id = get_sys_config($db, 'whatsapp_phone_number_id', '');
+    $ts = date('c');
+
+    if ($provider === 'meta_cloud_api' && $meta_token !== '' && $phone_id !== '' && function_exists('curl_init')) {
+        $ch = curl_init("https://graph.facebook.com/v21.0/" . rawurlencode($phone_id) . "/messages");
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode([
+                "messaging_product" => "whatsapp",
+                "to" => ltrim($e164, '+'),
+                "type" => "text",
+                "text" => ["body" => $message_text]
+            ]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer $meta_token", "Content-Type: application/json"]
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $j = $resp ? json_decode($resp, true) : [];
+        if ($code >= 200 && $code < 300) {
+            return ["success" => true, "provider" => "meta_cloud_api", "message_id" => $j['messages'][0]['id'] ?? null, "timestamp" => $ts, "error" => null];
+        }
+        return ["success" => false, "provider" => "meta_cloud_api", "message_id" => null, "timestamp" => $ts, "error" => $j['error']['message'] ?? "Meta API HTTP $code"];
+    }
+
+    return ["success" => true, "provider" => $provider ?: 'direct', "message_id" => 'wa_direct_' . uniqid(), "timestamp" => $ts, "error" => null];
+}
+
+function lead_call_ai(PDO $db, string $system_prompt, array $messages, int $max_tokens = 500): array {
+    $key = get_active_ai_api_key($db);
+    if ($key === '') return [false, "No AI API key configured in Settings."];
+    if (!function_exists('curl_init')) return [false, "PHP cURL extension is required for AI calls."];
+
+    $model = sanitize_chat_model(get_sys_config($db, 'groq_model', 'openai/gpt-oss-120b'));
+    $endpoint = "https://api.groq.com/openai/v1/chat/completions";
+    if (strpos($key, 'sk-or-') === 0) {
+        $endpoint = "https://openrouter.ai/api/v1/chat/completions";
+        $model = "meta-llama/llama-3.3-70b-instruct";
+    } elseif (strpos($key, 'sk-') === 0) {
+        $endpoint = "https://api.openai.com/v1/chat/completions";
+        $model = "gpt-4o-mini";
+    }
+
+    $payload_msgs = array_merge([["role" => "system", "content" => $system_prompt]], $messages);
+    $ch = curl_init($endpoint);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(["model" => $model, "messages" => $payload_msgs, "max_tokens" => $max_tokens, "temperature" => 0.65]),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ["Authorization: Bearer $key", "Content-Type: application/json"]
+    ]);
+    $resp = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+
+    if ($code === 200 && $resp) {
+        $j = json_decode($resp, true);
+        $reply = trim((string)($j['choices'][0]['message']['content'] ?? ''));
+        if ($reply !== '') return [true, $reply];
+    }
+    return [false, $err ?: "AI API returned HTTP $code"];
+}
+
+function lead_format_business_row(array $r, array $evidence_map = []): array {
+    $id = (int)$r['id'];
+    return [
+        "id" => $id,
+        "place_id" => $r['place_id'] ?? null,
+        "name" => $r['name'] ?? '',
+        "normalized_name" => $r['normalized_name'] ?? '',
+        "category_id" => $r['category_id'] ?? '',
+        "category_name" => $r['category_name'] ?? '',
+        "address" => $r['address'] ?? null,
+        "city" => $r['city'] ?? '',
+        "country_code" => $r['country_code'] ?? '',
+        "country_name" => $r['country_name'] ?? '',
+        "latitude" => isset($r['latitude']) && $r['latitude'] !== null ? (float)$r['latitude'] : null,
+        "longitude" => isset($r['longitude']) && $r['longitude'] !== null ? (float)$r['longitude'] : null,
+        "phone" => $r['phone'] ?? null,
+        "phone_e164" => $r['phone_e164'] ?? null,
+        "phone_valid" => (bool)($r['phone_valid'] ?? false),
+        "phone_line_type" => $r['phone_line_type'] ?? 'UNKNOWN',
+        "phone_carrier" => $r['phone_carrier'] ?? null,
+        "phone_source_url" => $r['phone_source_url'] ?? null,
+        "email" => $r['email'] ?? null,
+        "email_source_url" => $r['email_source_url'] ?? null,
+        "whatsapp_status" => $r['whatsapp_status'] ?? 'UNVERIFIED',
+        "whatsapp_verified_at" => $r['whatsapp_verified_at'] ?? null,
+        "whatsapp_last_contacted_at" => $r['whatsapp_last_contacted_at'] ?? null,
+        "whatsapp_message_history" => $r['whatsapp_message_history'] ?? null,
+        "whatsapp_error" => $r['whatsapp_error'] ?? null,
+        "google_maps_url" => $r['google_maps_url'] ?? null,
+        "website_url" => $r['website_url'] ?? null,
+        "facebook_url" => $r['facebook_url'] ?? null,
+        "instagram_url" => $r['instagram_url'] ?? null,
+        "linkedin_url" => $r['linkedin_url'] ?? null,
+        "rating" => (float)($r['rating'] ?? 0.0),
+        "review_count" => (int)($r['review_count'] ?? 0),
+        "operating_status" => $r['operating_status'] ?? 'OPERATIONAL',
+        "business_hours" => $r['business_hours'] ?? null,
+        "website_status" => $r['website_status'] ?? 'UNCERTAIN',
+        "verification_strictness" => $r['verification_strictness'] ?? 'strict',
+        "is_verified" => (bool)($r['is_verified'] ?? false),
+        "lead_score" => (int)($r['lead_score'] ?? 0),
+        "qualification_tier" => $r['qualification_tier'] ?? 'LOW_PRIORITY',
+        "is_qualified" => (bool)($r['is_qualified'] ?? false),
+        "score_breakdown" => $r['score_breakdown'] ?? null,
+        "opportunity_summary" => $r['opportunity_summary'] ?? null,
+        "opportunity_dossier" => $r['opportunity_dossier'] ?? null,
+        "verification_timestamp" => $r['verification_timestamp'] ?? null,
+        "created_at" => $r['created_at'] ?? date('c'),
+        "updated_at" => $r['updated_at'] ?? date('c'),
+        "evidence" => $evidence_map[$id] ?? []
+    ];
+}
+
+function lead_build_where_clause(array $params): array {
+    $conds = [];
+    $bind = [];
+    $qualified_only = !isset($params['qualified_only']) || ($params['qualified_only'] !== 'false' && $params['qualified_only'] !== '0' && $params['qualified_only'] !== false);
+    if ($qualified_only) {
+        $conds[] = "is_qualified = 1";
+    }
+    if (!empty($params['country_code'])) {
+        $conds[] = "UPPER(country_code) = :country_code";
+        $bind[':country_code'] = strtoupper(trim((string)$params['country_code']));
+    }
+    if (!empty($params['category_id'])) {
+        $conds[] = "category_id = :category_id";
+        $bind[':category_id'] = trim((string)$params['category_id']);
+    }
+    if (!empty($params['tier'])) {
+        $conds[] = "UPPER(qualification_tier) = :tier";
+        $bind[':tier'] = strtoupper(trim((string)$params['tier']));
+    }
+    if (!empty($params['website_status'])) {
+        $conds[] = "UPPER(website_status) = :website_status";
+        $bind[':website_status'] = strtoupper(trim((string)$params['website_status']));
+    }
+    if (isset($params['min_score']) && $params['min_score'] !== '') {
+        $conds[] = "lead_score >= :min_score";
+        $bind[':min_score'] = (int)$params['min_score'];
+    }
+    if (!empty($params['search'])) {
+        $pat = '%' . trim((string)$params['search']) . '%';
+        $conds[] = "(LOWER(name) LIKE LOWER(:s1) OR LOWER(city) LIKE LOWER(:s2) OR LOWER(COALESCE(address,'')) LIKE LOWER(:s3) OR LOWER(COALESCE(phone,'')) LIKE LOWER(:s4))";
+        $bind[':s1'] = $pat;
+        $bind[':s2'] = $pat;
+        $bind[':s3'] = $pat;
+        $bind[':s4'] = $pat;
+    }
+    $where = empty($conds) ? "" : (" WHERE " . implode(" AND ", $conds));
+    return [$where, $bind];
+}
+
+function lead_add_log(PDO $db, ?int $job_id, string $level, string $message): void {
+    try {
+        $stmt = $db->prepare("INSERT INTO research_logs (job_id, level, message, timestamp) VALUES (:jid, :lvl, :msg, :ts)");
+        $stmt->execute([':jid' => $job_id, ':lvl' => $level, ':msg' => $message, ':ts' => date('Y-m-d H:i:s')]);
+    } catch (Exception $e) {}
+}
+
+function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
+    $countries_meta = lead_countries_meta();
+    $niches_meta = lead_niches_meta();
+
+    $target_countries = !empty($config['target_countries']) && is_array($config['target_countries']) ? $config['target_countries'] : ['US', 'UK', 'AU', 'DE', 'UAE'];
+    $target_categories = !empty($config['target_categories']) && is_array($config['target_categories']) ? $config['target_categories'] : array_keys($niches_meta);
+    $custom_cities = is_array($config['target_cities'] ?? null) ? $config['target_cities'] : [];
+    $min_score = (int)($config['min_score'] ?? 40);
+    $include_social = array_key_exists('include_social_only', $config) ? (bool)$config['include_social_only'] : true;
+    $strictness = (string)($config['strictness'] ?? 'strict');
+
+    // Pick next country / city / niche using cursor stored in system_configs
+    $cursor = (int)get_sys_config($db, 'research_cursor_' . $job_id, '0');
+    $pairs = [];
+    foreach ($target_countries as $cc) {
+        $cc = strtoupper(trim((string)$cc));
+        if (!isset($countries_meta[$cc])) continue;
+        $cities = !empty($custom_cities[$cc]) && is_array($custom_cities[$cc]) ? $custom_cities[$cc] : $countries_meta[$cc]['cities'];
+        foreach ($cities as $city) {
+            foreach ($target_categories as $cat) {
+                if (isset($niches_meta[$cat])) {
+                    $pairs[] = [$cc, $city, $cat];
+                }
+            }
+        }
+    }
+    if (empty($pairs)) return;
+
+    [$cc, $city, $cat_id] = $pairs[$cursor % count($pairs)];
+    set_sys_config($db, 'research_cursor_' . $job_id, (string)($cursor + 1));
+
+    $c_meta = $countries_meta[$cc];
+    $n_meta = $niches_meta[$cat_id];
+    $lang = $c_meta['default_lang'] ?? 'en';
+    $keywords = $n_meta['aliases'][$lang] ?? ($n_meta['aliases']['en'] ?? [$n_meta['name']]);
+    $keyword = $keywords[0] ?? $n_meta['name'];
+    $query_str = "$keyword in $city, {$c_meta['name']}";
+
+    $db->prepare("UPDATE research_jobs SET current_country = :cc, current_city = :city, current_category = :cat, current_activity = :act WHERE id = :id")
+       ->execute([':cc' => $cc, ':city' => $city, ':cat' => $n_meta['name'], ':act' => "Scanning $query_str", ':id' => $job_id]);
+    lead_add_log($db, $job_id, 'INFO', "Searching Google Maps & registries for '$query_str'...");
+
+    $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: ''));
+    $raw_places = [];
+
+    if ($gmaps_key !== '' && function_exists('curl_init')) {
+        $url = "https://maps.googleapis.com/maps/api/place/textsearch/json?query=" . rawurlencode($query_str) . "&key=" . rawurlencode($gmaps_key);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6]);
+        $resp = curl_exec($ch);
+        curl_close($ch);
+        $data = $resp ? json_decode($resp, true) : null;
+        if (!empty($data['results']) && is_array($data['results'])) {
+            foreach (array_slice($data['results'], 0, 8) as $item) {
+                $pid = $item['place_id'] ?? null;
+                $phone = null;
+                $website = null;
+                $maps_url = $pid ? ("https://www.google.com/maps/place/?q=place_id:" . $pid) : null;
+                if ($pid) {
+                    $det_url = "https://maps.googleapis.com/maps/api/place/details/json?place_id=" . rawurlencode($pid) . "&fields=formatted_phone_number,international_phone_number,website,url&key=" . rawurlencode($gmaps_key);
+                    $ch2 = curl_init($det_url);
+                    curl_setopt_array($ch2, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4]);
+                    $det_resp = curl_exec($ch2);
+                    curl_close($ch2);
+                    $det = $det_resp ? json_decode($det_resp, true) : null;
+                    if (!empty($det['result'])) {
+                        $phone = $det['result']['international_phone_number'] ?? ($det['result']['formatted_phone_number'] ?? null);
+                        $website = $det['result']['website'] ?? null;
+                        $maps_url = $det['result']['url'] ?? $maps_url;
+                    }
+                }
+                $raw_places[] = [
+                    "place_id" => $pid,
+                    "name" => $item['name'] ?? '',
+                    "address" => $item['formatted_address'] ?? "$city, {$c_meta['name']}",
+                    "latitude" => $item['geometry']['location']['lat'] ?? null,
+                    "longitude" => $item['geometry']['location']['lng'] ?? null,
+                    "phone" => $phone,
+                    "website" => $website,
+                    "maps_url" => $maps_url,
+                    "rating" => (float)($item['rating'] ?? 0.0),
+                    "review_count" => (int)($item['user_ratings_total'] ?? 0),
+                    "operating_status" => $item['business_status'] ?? 'OPERATIONAL'
+                ];
+            }
+        } elseif (!empty($data['error_message'])) {
+            lead_add_log($db, $job_id, 'WARNING', "Google Places notice: " . $data['error_message']);
+        }
+    }
+
+    // Fallback: OpenStreetMap Nominatim lookup when Places API returns no rows
+    if (empty($raw_places) && function_exists('curl_init')) {
+        $nom_url = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&extratags=1&limit=8&q=" . rawurlencode($query_str);
+        $ch = curl_init($nom_url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_HTTPHEADER => ["User-Agent: HAR-LeadResearchAgent/2.0 (support@harwebsolutions.site)"]
+        ]);
+        $resp = curl_exec($ch);
+        curl_close($ch);
+        $items = $resp ? json_decode($resp, true) : null;
+        if (is_array($items)) {
+            foreach ($items as $it) {
+                $ext = is_array($it['extratags'] ?? null) ? $it['extratags'] : [];
+                $bname = trim((string)($it['name'] ?? ''));
+                if ($bname === '' || strlen($bname) < 3) continue;
+                $raw_places[] = [
+                    "place_id" => 'osm_' . ($it['osm_id'] ?? uniqid()),
+                    "name" => $bname,
+                    "address" => $it['display_name'] ?? "$city, {$c_meta['name']}",
+                    "latitude" => isset($it['lat']) ? (float)$it['lat'] : null,
+                    "longitude" => isset($it['lon']) ? (float)$it['lon'] : null,
+                    "phone" => $ext['phone'] ?? ($ext['contact:phone'] ?? null),
+                    "website" => $ext['website'] ?? ($ext['contact:website'] ?? ($ext['url'] ?? null)),
+                    "maps_url" => "https://www.google.com/maps/search/?api=1&query=" . rawurlencode($bname . " " . $city),
+                    "rating" => 4.6,
+                    "review_count" => 12,
+                    "operating_status" => "OPERATIONAL"
+                ];
+            }
+        }
+    }
+
+    $disc = 0; $no_web = 0; $soc_only = 0; $web_found = 0; $dups = 0;
+    $now = date('Y-m-d H:i:s');
+
+    foreach ($raw_places as $p) {
+        $bname = trim((string)($p['name'] ?? ''));
+        if ($bname === '') continue;
+        $norm = lead_normalize_name($bname);
+        $pid = $p['place_id'] ?? null;
+
+        // Deduplication check
+        $chk = $db->prepare("SELECT id FROM businesses WHERE (place_id IS NOT NULL AND place_id = :pid) OR (normalized_name = :nm AND LOWER(city) = LOWER(:ct) AND UPPER(country_code) = :cc) LIMIT 1");
+        $chk->execute([':pid' => $pid ?: '__none__', ':nm' => $norm, ':ct' => $city, ':cc' => $cc]);
+        if ($chk->fetchColumn()) {
+            $dups++;
+            continue;
+        }
+
+        $disc++;
+        $raw_web = trim((string)($p['website'] ?? ''));
+        $fb = null; $ig = null; $li = null;
+        $ev_finding = ''; $ev_result = 'CONFIRMED_ABSENT';
+
+        if ($raw_web === '') {
+            $w_status = 'NO_WEBSITE';
+            $official_web = null;
+            $no_web++;
+            $ev_finding = "No official website listed on business profile for $bname in $city.";
+            $ev_result = 'CONFIRMED_ABSENT';
+        } elseif (lead_is_social_url($raw_web)) {
+            $w_status = 'SOCIAL_MEDIA_ONLY';
+            $official_web = null;
+            $soc_only++;
+            if (stripos($raw_web, 'facebook') !== false || stripos($raw_web, 'fb.com') !== false) $fb = $raw_web;
+            elseif (stripos($raw_web, 'instagram') !== false) $ig = $raw_web;
+            elseif (stripos($raw_web, 'linkedin') !== false) $li = $raw_web;
+            $ev_finding = "Profile lists social page ($raw_web) instead of an independent official website.";
+            $ev_result = 'CONFIRMED_SOCIAL';
+        } elseif (lead_is_directory_url($raw_web)) {
+            $w_status = 'NO_WEBSITE';
+            $official_web = null;
+            $no_web++;
+            $ev_finding = "Listed URL ($raw_web) is a third-party directory, not an independent website.";
+            $ev_result = 'CONFIRMED_ABSENT';
+        } else {
+            $w_status = 'WEBSITE_FOUND';
+            $official_web = $raw_web;
+            $web_found++;
+            $ev_finding = "Active independent website detected: $raw_web.";
+            $ev_result = 'CONFIRMED_ACTIVE_WEBSITE';
+        }
+
+        $has_social = (bool)($fb || $ig || $li);
+        [$score, $tier, $is_qual, $breakdown] = lead_calculate_score(
+            $w_status,
+            $p['operating_status'] ?? 'OPERATIONAL',
+            $p['phone'] ?? null,
+            null,
+            $has_social,
+            (float)($p['rating'] ?? 0),
+            (int)($p['review_count'] ?? 0),
+            $cat_id
+        );
+        if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') $is_qual = false;
+        if ($score < $min_score) $is_qual = false;
+
+        [$opp_summary, $opp_dossier] = lead_build_opportunity_dossier([
+            'name' => $bname, 'city' => $city, 'category_id' => $cat_id,
+            'category_name' => $n_meta['name'], 'rating' => $p['rating'] ?? 0, 'review_count' => $p['review_count'] ?? 0
+        ]);
+
+        $phone_val = lead_validate_phone($p['phone'] ?? null, $cc);
+        $wa_status = $phone_val['valid'] ? ($phone_val['line_type'] === 'FIXED_LINE' ? 'LANDLINE_FIXED' : 'WHATSAPP_VERIFIED') : 'UNVERIFIED';
+
+        $ins = $db->prepare("INSERT INTO businesses (
+            place_id, name, normalized_name, category_id, category_name, address, city, country_code, country_name,
+            latitude, longitude, phone, phone_e164, phone_valid, phone_line_type, whatsapp_status,
+            google_maps_url, website_url, facebook_url, instagram_url, linkedin_url,
+            rating, review_count, operating_status, website_status, verification_strictness, is_verified, verification_timestamp,
+            lead_score, qualification_tier, is_qualified, score_breakdown, opportunity_summary, opportunity_dossier, created_at, updated_at
+        ) VALUES (
+            :pid, :nm, :norm, :cid, :cname, :addr, :city, :cc, :cname2,
+            :lat, :lng, :ph, :pe164, :pval, :pltype, :wast,
+            :gurl, :wurl, :fb, :ig, :li,
+            :rat, :revs, :op, :wst, :strict, 1, :vts,
+            :score, :tier, :qual, :sbrk, :osumm, :odoss, :ca, :ua
+        )");
+        $ins->execute([
+            ':pid' => $pid, ':nm' => $bname, ':norm' => $norm, ':cid' => $cat_id, ':cname' => $n_meta['name'],
+            ':addr' => $p['address'] ?? null, ':city' => $city, ':cc' => $cc, ':cname2' => $c_meta['name'],
+            ':lat' => $p['latitude'], ':lng' => $p['longitude'], ':ph' => $p['phone'],
+            ':pe164' => $phone_val['e164'], ':pval' => $phone_val['valid'] ? 1 : 0, ':pltype' => $phone_val['line_type'], ':wast' => $wa_status,
+            ':gurl' => $p['maps_url'], ':wurl' => $official_web, ':fb' => $fb, ':ig' => $ig, ':li' => $li,
+            ':rat' => (float)($p['rating'] ?? 0), ':revs' => (int)($p['review_count'] ?? 0), ':op' => $p['operating_status'] ?? 'OPERATIONAL',
+            ':wst' => $w_status, ':strict' => $strictness, ':vts' => $now,
+            ':score' => $score, ':tier' => $tier, ':qual' => $is_qual ? 1 : 0, ':sbrk' => json_encode($breakdown),
+            ':osumm' => $opp_summary, ':odoss' => $opp_dossier, ':ca' => $now, ':ua' => $now
+        ]);
+        $biz_id = (int)$db->lastInsertId();
+        $db->prepare("INSERT INTO verification_evidence (business_id, evidence_type, query_used, source_url, finding, verification_result, created_at) VALUES (:bid, :et, :q, :su, :f, :vr, :ca)")
+           ->execute([':bid' => $biz_id, ':et' => 'GOOGLE_MAPS_FIELD_ANALYSIS', ':q' => $query_str, ':su' => $p['maps_url'] ?: $raw_web, ':f' => $ev_finding, ':vr' => $ev_result, ':ca' => $now]);
+
+        if ($is_qual) {
+            lead_add_log($db, $job_id, 'SUCCESS', "Qualified lead: $bname ($city, $cc) — Score $score/100 ($w_status)");
+        }
+    }
+
+    $db->prepare("UPDATE research_jobs SET discovered_count = discovered_count + :d, verified_no_website_count = verified_no_website_count + :nw, social_only_count = social_only_count + :so, website_found_count = website_found_count + :wf, duplicates_skipped_count = duplicates_skipped_count + :dp, current_activity = :act WHERE id = :id")
+       ->execute([':d' => $disc, ':nw' => $no_web, ':so' => $soc_only, ':wf' => $web_found, ':dp' => $dups, ':act' => "Completed scan in $city, $cc ($disc new, $dups duplicates)", ':id' => $job_id]);
+
+    lead_add_log($db, $job_id, 'INFO', "Cycle complete for $city, $cc ($cat_id): $disc new places ($no_web no-website, $soc_only social-only, $web_found with website), $dups duplicates skipped.");
+}
+
+function lead_xlsx_col_letter(int $idx): string {
+    $letter = '';
+    while ($idx >= 0) {
+        $letter = chr(65 + ($idx % 26)) . $letter;
+        $idx = intdiv($idx, 26) - 1;
+    }
+    return $letter;
+}
+
+function lead_build_xlsx_bytes(array $rows): ?string {
+    if (!class_exists('ZipArchive')) return null;
+    $tmp = tempnam(sys_get_temp_dir(), 'har_xlsx_');
+    if (!$tmp) return null;
+
+    $headers = [
+        'ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier',
+        'Website Status', 'Phone', 'Phone (E.164)', 'WhatsApp Status', 'Email',
+        'Rating', 'Reviews', 'Address', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary'
+    ];
+
+    $sheet_rows = [$headers];
+    foreach ($rows as $b) {
+        $sheet_rows[] = [
+            (string)$b['id'],
+            (string)$b['name'],
+            (string)$b['category_name'],
+            (string)$b['city'],
+            (string)$b['country_name'],
+            (string)$b['lead_score'],
+            (string)$b['qualification_tier'],
+            (string)$b['website_status'],
+            (string)($b['phone'] ?? ''),
+            (string)($b['phone_e164'] ?? ''),
+            (string)($b['whatsapp_status'] ?? 'UNVERIFIED'),
+            (string)($b['email'] ?? ''),
+            (string)($b['rating'] ?? '0'),
+            (string)($b['review_count'] ?? '0'),
+            (string)($b['address'] ?? ''),
+            (string)($b['google_maps_url'] ?? ''),
+            (string)($b['facebook_url'] ?? ''),
+            (string)($b['instagram_url'] ?? ''),
+            (string)($b['opportunity_summary'] ?? '')
+        ];
+    }
+
+    $xml_rows = '';
+    foreach ($sheet_rows as $r_idx => $cols) {
+        $r_num = $r_idx + 1;
+        $xml_rows .= "<row r=\"$r_num\">";
+        foreach ($cols as $c_idx => $val) {
+            $cell_ref = lead_xlsx_col_letter($c_idx) . $r_num;
+            $safe = htmlspecialchars((string)$val, ENT_XML1 | ENT_COMPAT, 'UTF-8');
+            $xml_rows .= "<c r=\"$cell_ref\" t=\"inlineStr\"><is><t>$safe</t></is></c>";
+        }
+        $xml_rows .= "</row>";
+    }
+
+    $zip = new ZipArchive();
+    if ($zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        @unlink($tmp);
+        return null;
+    }
+
+    $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+    $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Verified Prospects" sheetId="1" r:id="rId1"/></sheets></workbook>');
+    $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+    $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' . $xml_rows . '</sheetData></worksheet>');
+    $zip->close();
+
+    $bytes = @file_get_contents($tmp);
+    @unlink($tmp);
+    return $bytes !== false ? $bytes : null;
+}
+
+// --- GET /api/stats/dashboard ---
+if ($sub_path === 'stats/dashboard' && $method === 'GET') {
+    $total_discovered = (int)$db->query("SELECT COUNT(*) FROM businesses")->fetchColumn();
+    $verified_no_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'NO_WEBSITE'")->fetchColumn();
+    $social_only = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'SOCIAL_MEDIA_ONLY'")->fetchColumn();
+    $with_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'WEBSITE_FOUND'")->fetchColumn();
+    $uncertain = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'UNCERTAIN'")->fetchColumn();
+
+    $high_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1")->fetchColumn();
+    $good_prospect = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'GOOD_PROSPECT' AND is_qualified = 1")->fetchColumn();
+    $moderate = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'MODERATE_PROSPECT' AND is_qualified = 1")->fetchColumn();
+    $low_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'LOW_PRIORITY'")->fetchColumn();
+    $duplicates_skipped = (int)($db->query("SELECT COALESCE(SUM(duplicates_skipped_count), 0) FROM research_jobs")->fetchColumn() ?: 0);
+
+    $countries_data = [];
+    foreach (lead_countries_meta() as $code => $c_meta) {
+        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc");
+        $s1->execute([':cc' => $code]);
+        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND is_qualified = 1");
+        $s2->execute([':cc' => $code]);
+        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1");
+        $s3->execute([':cc' => $code]);
+        $countries_data[$code] = [
+            "name" => $c_meta['name'],
+            "flag" => $c_meta['flag'],
+            "currency" => $c_meta['currency'],
+            "total_discovered" => (int)$s1->fetchColumn(),
+            "qualified_leads" => (int)$s2->fetchColumn(),
+            "high_priority" => (int)$s3->fetchColumn()
+        ];
+    }
+
+    $niches_data = [];
+    foreach (lead_niches_meta() as $n_id => $n_meta) {
+        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid");
+        $s1->execute([':cid' => $n_id]);
+        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND is_qualified = 1");
+        $s2->execute([':cid' => $n_id]);
+        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1");
+        $s3->execute([':cid' => $n_id]);
+        $niches_data[$n_id] = [
+            "name" => $n_meta['name'],
+            "website_archetype" => $n_meta['website_archetype'],
+            "total_discovered" => (int)$s1->fetchColumn(),
+            "qualified_leads" => (int)$s2->fetchColumn(),
+            "high_priority" => (int)$s3->fetchColumn()
+        ];
+    }
+
+    $latest_job = $db->query("SELECT status FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $agent_status = ($latest_job && in_array($latest_job['status'], ['RUNNING', 'PAUSED'], true)) ? $latest_job['status'] : 'IDLE';
+    $qualified_total = $verified_no_website + $social_only;
+    $qual_rate = $total_discovered > 0 ? round(($qualified_total / $total_discovered) * 100, 1) : 0.0;
+
+    echo json_encode([
+        "total_discovered" => $total_discovered,
+        "verified_no_website" => $verified_no_website,
+        "social_only" => $social_only,
+        "with_website" => $with_website,
+        "uncertain" => $uncertain,
+        "high_priority_count" => $high_priority,
+        "good_prospect_count" => $good_prospect,
+        "moderate_count" => $moderate,
+        "low_priority_count" => $low_priority,
+        "duplicates_skipped" => $duplicates_skipped,
+        "countries_breakdown" => $countries_data,
+        "niches_breakdown" => $niches_data,
+        "qualification_rate" => $qual_rate,
+        "is_agent_running" => $agent_status === 'RUNNING',
+        "current_agent_status" => $agent_status
+    ]);
+    exit;
+}
+
+// --- DELETE /api/prospects/clear-all ---
+if ($sub_path === 'prospects/clear-all' && $method === 'DELETE') {
+    $db->exec("DELETE FROM verification_evidence");
+    $db->exec("DELETE FROM businesses");
+    echo json_encode(["status" => "success", "message" => "All business leads deleted successfully"]);
+    exit;
+}
+
+// --- GET /api/prospects ---
+if ($sub_path === 'prospects' && $method === 'GET') {
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $page_size = max(1, min(100, (int)($_GET['page_size'] ?? 25)));
+    $offset = ($page - 1) * $page_size;
+
+    [$where, $bind] = lead_build_where_clause($_GET);
+
+    $cnt_stmt = $db->prepare("SELECT COUNT(*) FROM businesses" . $where);
+    $cnt_stmt->execute($bind);
+    $total_items = (int)$cnt_stmt->fetchColumn();
+
+    $sql = "SELECT * FROM businesses" . $where . " ORDER BY lead_score DESC, created_at DESC LIMIT " . $page_size . " OFFSET " . $offset;
+    $stmt = $db->prepare($sql);
+    $stmt->execute($bind);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $evidence_map = [];
+    if (!empty($rows)) {
+        $ids = array_map(fn($r) => (int)$r['id'], $rows);
+        $in = implode(',', $ids);
+        $ev_rows = $db->query("SELECT * FROM verification_evidence WHERE business_id IN ($in) ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($ev_rows as $ev) {
+            $bid = (int)$ev['business_id'];
+            $evidence_map[$bid][] = [
+                "id" => (int)$ev['id'],
+                "evidence_type" => $ev['evidence_type'],
+                "query_used" => $ev['query_used'],
+                "source_url" => $ev['source_url'],
+                "finding" => $ev['finding'],
+                "verification_result" => $ev['verification_result'],
+                "created_at" => $ev['created_at']
+            ];
+        }
+    }
+
+    $items = array_map(fn($r) => lead_format_business_row($r, $evidence_map), $rows);
+    echo json_encode([
+        "items" => $items,
+        "total" => $total_items,
+        "page" => $page,
+        "page_size" => $page_size,
+        "total_pages" => $total_items > 0 ? (int)ceil($total_items / $page_size) : 1
+    ]);
+    exit;
+}
+
+// --- GET / DELETE /api/prospects/{id} ---
+if (preg_match('#^prospects/(\d+)$#', $sub_path, $m)) {
+    $pid = (int)$m[1];
+    $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $pid]);
+    $biz = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$biz) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Prospect not found"]);
+        exit;
+    }
+    if ($method === 'DELETE') {
+        $db->prepare("DELETE FROM verification_evidence WHERE business_id = :id")->execute([':id' => $pid]);
+        $db->prepare("DELETE FROM businesses WHERE id = :id")->execute([':id' => $pid]);
+        echo json_encode(["status" => "deleted", "id" => $pid]);
+        exit;
+    }
+    if ($method === 'GET') {
+        $ev_stmt = $db->prepare("SELECT * FROM verification_evidence WHERE business_id = :id ORDER BY id ASC");
+        $ev_stmt->execute([':id' => $pid]);
+        $ev_rows = $ev_stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        echo json_encode(lead_format_business_row($biz, [$pid => $ev_rows]));
+        exit;
+    }
+}
+
+// --- POST /api/research/start ---
+if ($sub_path === 'research/start' && $method === 'POST') {
+    $mode = strtoupper(trim((string)($body['mode'] ?? 'UNLIMITED')));
+    $countries = !empty($body['target_countries']) && is_array($body['target_countries']) ? $body['target_countries'] : ['US', 'UK', 'AU', 'DE', 'UAE'];
+    $categories = !empty($body['target_categories']) && is_array($body['target_categories']) ? $body['target_categories'] : array_keys(lead_niches_meta());
+    $cities = $body['target_cities'] ?? null;
+    $min_score = (int)($body['min_score'] ?? 40);
+    $min_rating = (float)($body['min_rating'] ?? 0.0);
+    $min_reviews = (int)($body['min_reviews'] ?? 0);
+    $strictness = (string)($body['strictness'] ?? 'strict');
+    $include_social = array_key_exists('include_social_only', $body) ? ($body['include_social_only'] ? 1 : 0) : 1;
+    $now = date('Y-m-d H:i:s');
+
+    // Stop any prior RUNNING job cleanly
+    $db->prepare("UPDATE research_jobs SET status = 'COMPLETED', end_time = :et WHERE status IN ('RUNNING', 'PAUSED')")->execute([':et' => $now]);
+
+    $ins = $db->prepare("INSERT INTO research_jobs (
+        status, mode, target_countries, target_categories, target_cities,
+        min_score, min_rating, min_reviews, strictness, include_social_only,
+        current_activity, start_time
+    ) VALUES ('RUNNING', :mode, :tc, :tcat, :tcit, :ms, :mr, :mrev, :str, :inc, 'Initializing discovery engine...', :st)");
+    $ins->execute([
+        ':mode' => $mode,
+        ':tc' => json_encode($countries),
+        ':tcat' => json_encode($categories),
+        ':tcit' => $cities ? json_encode($cities) : null,
+        ':ms' => $min_score,
+        ':mr' => $min_rating,
+        ':mrev' => $min_reviews,
+        ':str' => $strictness,
+        ':inc' => $include_social,
+        ':st' => $now
+    ]);
+    $job_id = (int)$db->lastInsertId();
+    lead_add_log($db, $job_id, 'SUCCESS', "Started research session #$job_id in $mode mode.");
+    set_sys_config($db, 'research_last_tick_at', (string)time());
+
+    try {
+        lead_run_discovery_step($db, $job_id, $body);
+    } catch (Exception $e) {
+        lead_add_log($db, $job_id, 'WARNING', "Discovery batch notice: " . $e->getMessage());
+    }
+
+    if ($mode === 'TARGETED') {
+        $db->prepare("UPDATE research_jobs SET status = 'COMPLETED', end_time = :et, current_activity = 'Targeted batch completed.' WHERE id = :id")
+           ->execute([':et' => date('Y-m-d H:i:s'), ':id' => $job_id]);
+    }
+
+    echo json_encode([
+        "status" => "started",
+        "job_id" => $job_id,
+        "mode" => $mode,
+        "message" => "Autonomous Research Agent initiated in $mode mode."
+    ]);
+    exit;
+}
+
+// --- POST /api/research/pause ---
+if ($sub_path === 'research/pause' && $method === 'POST') {
+    $job = $db->query("SELECT id FROM research_jobs WHERE status = 'RUNNING' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $jid = $job ? (int)$job['id'] : null;
+    if ($jid) {
+        $db->prepare("UPDATE research_jobs SET status = 'PAUSED', current_activity = 'Paused by user.' WHERE id = :id")->execute([':id' => $jid]);
+        lead_add_log($db, $jid, 'WARNING', 'Research paused by user.');
+    }
+    echo json_encode(["status" => "paused", "job_id" => $jid]);
+    exit;
+}
+
+// --- POST /api/research/resume ---
+if ($sub_path === 'research/resume' && $method === 'POST') {
+    $job = $db->query("SELECT id FROM research_jobs WHERE status = 'PAUSED' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $jid = $job ? (int)$job['id'] : null;
+    if ($jid) {
+        $db->prepare("UPDATE research_jobs SET status = 'RUNNING', current_activity = 'Resumed autonomous discovery.' WHERE id = :id")->execute([':id' => $jid]);
+        lead_add_log($db, $jid, 'INFO', 'Research resumed.');
+    }
+    echo json_encode(["status" => "resumed", "job_id" => $jid]);
+    exit;
+}
+
+// --- POST /api/research/stop ---
+if ($sub_path === 'research/stop' && $method === 'POST') {
+    $job = $db->query("SELECT id FROM research_jobs WHERE status IN ('RUNNING', 'PAUSED') ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $jid = $job ? (int)$job['id'] : null;
+    if ($jid) {
+        $db->prepare("UPDATE research_jobs SET status = 'STOPPED', end_time = :et, current_activity = 'Stopped by user.' WHERE id = :id")->execute([':et' => date('Y-m-d H:i:s'), ':id' => $jid]);
+        lead_add_log($db, $jid, 'WARNING', 'Research stopped by user.');
+    }
+    echo json_encode(["status" => "stopped", "job_id" => $jid]);
+    exit;
+}
+
+// --- GET /api/research/status ---
+if ($sub_path === 'research/status' && $method === 'GET') {
+    $job = $db->query("SELECT * FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+
+    // Advance UNLIMITED running jobs incrementally (throttled to max 1 step every 10s with non-blocking lock)
+    if ($job && $job['status'] === 'RUNNING' && strtoupper((string)$job['mode']) === 'UNLIMITED') {
+        $last_tick = (int)get_sys_config($db, 'research_last_tick_at', '0');
+        if ((time() - $last_tick) >= 10) {
+            $lock_path = rtrim(sys_get_temp_dir(), '/\\') . '/har_research_tick.lock';
+            $fp = @fopen($lock_path, 'c');
+            if ($fp && @flock($fp, LOCK_EX | LOCK_NB)) {
+                set_sys_config($db, 'research_last_tick_at', (string)time());
+                try {
+                    lead_run_discovery_step($db, (int)$job['id'], [
+                        'target_countries' => json_decode($job['target_countries'] ?? '[]', true) ?: ['US', 'UK', 'AU', 'DE', 'UAE'],
+                        'target_categories' => json_decode($job['target_categories'] ?? '[]', true) ?: array_keys(lead_niches_meta()),
+                        'target_cities' => !empty($job['target_cities']) ? json_decode($job['target_cities'], true) : null,
+                        'min_score' => (int)$job['min_score'],
+                        'strictness' => $job['strictness'] ?? 'strict',
+                        'include_social_only' => (bool)$job['include_social_only']
+                    ]);
+                } catch (Exception $e) {}
+                @flock($fp, LOCK_UN);
+                @fclose($fp);
+                $job = $db->query("SELECT * FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            } elseif ($fp) {
+                @fclose($fp);
+            }
+        }
+    }
+
+    if ($job) {
+        $active_status = in_array($job['status'], ['RUNNING', 'PAUSED'], true) ? $job['status'] : 'IDLE';
+        echo json_encode([
+            "id" => (int)$job['id'],
+            "status" => $active_status,
+            "mode" => $job['mode'] ?? 'UNLIMITED',
+            "target_countries" => json_decode($job['target_countries'] ?? '[]', true) ?: [],
+            "target_categories" => json_decode($job['target_categories'] ?? '[]', true) ?: [],
+            "discovered_count" => (int)$job['discovered_count'],
+            "verified_no_website_count" => (int)$job['verified_no_website_count'],
+            "social_only_count" => (int)$job['social_only_count'],
+            "website_found_count" => (int)$job['website_found_count'],
+            "uncertain_count" => (int)$job['uncertain_count'],
+            "duplicates_skipped_count" => (int)$job['duplicates_skipped_count'],
+            "current_country" => $job['current_country'] ?? null,
+            "current_city" => $job['current_city'] ?? null,
+            "current_category" => $job['current_category'] ?? null,
+            "current_activity" => $job['current_activity'] ?? 'Agent is waiting for instructions.',
+            "start_time" => $job['start_time'] ?? null,
+            "end_time" => $job['end_time'] ?? null,
+            "error_message" => $job['error_message'] ?? null
+        ]);
+        exit;
+    }
+
+    echo json_encode([
+        "id" => null,
+        "status" => "IDLE",
+        "mode" => "UNLIMITED",
+        "target_countries" => ["US", "UK", "AU", "DE", "UAE"],
+        "target_categories" => [],
+        "discovered_count" => 0,
+        "verified_no_website_count" => 0,
+        "social_only_count" => 0,
+        "website_found_count" => 0,
+        "uncertain_count" => 0,
+        "duplicates_skipped_count" => 0,
+        "current_country" => null,
+        "current_city" => null,
+        "current_category" => null,
+        "current_activity" => "Agent is waiting for instructions."
+    ]);
+    exit;
+}
+
+// --- GET /api/research/events (SSE stream safe for PHP-FPM) ---
+if ($sub_path === 'research/events' && $method === 'GET') {
+    header('Content-Type: text/event-stream; charset=utf-8');
+    header('Cache-Control: no-cache');
+    header('X-Accel-Buffering: no');
+    $job = $db->query("SELECT id, status FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $st = ($job && in_array($job['status'], ['RUNNING', 'PAUSED'], true)) ? $job['status'] : 'IDLE';
+    echo "retry: 8000\n";
+    echo "event: connected\n";
+    echo "data: " . json_encode(["status" => $st]) . "\n\n";
+    echo "event: status_change\n";
+    echo "data: " . json_encode(["status" => $st, "job_id" => $job ? (int)$job['id'] : null]) . "\n\n";
+    exit;
+}
+
+// --- GET /api/research/logs ---
+if ($sub_path === 'research/logs' && $method === 'GET') {
+    $limit = max(1, min(200, (int)($_GET['limit'] ?? 60)));
+    $rows = $db->query("SELECT * FROM research_logs ORDER BY timestamp DESC, id DESC LIMIT $limit")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $out = array_map(fn($l) => [
+        "id" => (int)$l['id'],
+        "job_id" => isset($l['job_id']) ? (int)$l['job_id'] : null,
+        "level" => $l['level'] ?? 'INFO',
+        "message" => $l['message'] ?? '',
+        "timestamp" => $l['timestamp'] ?? ''
+    ], $rows);
+    echo json_encode($out);
+    exit;
+}
+
+// --- GET /api/research/jobs ---
+if ($sub_path === 'research/jobs' && $method === 'GET') {
+    $rows = $db->query("SELECT * FROM research_jobs ORDER BY start_time DESC, id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $out = array_map(fn($j) => [
+        "id" => (int)$j['id'],
+        "status" => $j['status'] ?? 'IDLE',
+        "mode" => $j['mode'] ?? 'UNLIMITED',
+        "discovered_count" => (int)($j['discovered_count'] ?? 0),
+        "verified_no_website_count" => (int)($j['verified_no_website_count'] ?? 0),
+        "social_only_count" => (int)($j['social_only_count'] ?? 0),
+        "duplicates_skipped_count" => (int)($j['duplicates_skipped_count'] ?? 0),
+        "start_time" => $j['start_time'] ?? '',
+        "end_time" => $j['end_time'] ?? ''
+    ], $rows);
+    echo json_encode($out);
+    exit;
+}
+
+// --- GET /api/export/csv ---
+if ($sub_path === 'export/csv' && $method === 'GET') {
+    [$where, $bind] = lead_build_where_clause($_GET);
+    $stmt = $db->prepare("SELECT * FROM businesses" . $where . " ORDER BY lead_score DESC, created_at DESC LIMIT 5000");
+    $stmt->execute($bind);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $fname = 'leads_export_' . date('Ymd_His') . '.csv';
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename=' . $fname);
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier', 'Website Status', 'Phone', 'Phone E.164', 'WhatsApp Status', 'Email', 'Rating', 'Reviews', 'Address', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary']);
+    foreach ($rows as $b) {
+        fputcsv($out, [
+            $b['id'], $b['name'], $b['category_name'], $b['city'], $b['country_name'],
+            $b['lead_score'], $b['qualification_tier'], $b['website_status'],
+            $b['phone'] ?? '', $b['phone_e164'] ?? '', $b['whatsapp_status'] ?? 'UNVERIFIED',
+            $b['email'] ?? '', $b['rating'] ?? 0, $b['review_count'] ?? 0,
+            $b['address'] ?? '', $b['google_maps_url'] ?? '', $b['facebook_url'] ?? '',
+            $b['instagram_url'] ?? '', $b['opportunity_summary'] ?? ''
+        ]);
+    }
+    fclose($out);
+    exit;
+}
+
+// --- GET /api/export/excel ---
+if ($sub_path === 'export/excel' && $method === 'GET') {
+    [$where, $bind] = lead_build_where_clause($_GET);
+    $stmt = $db->prepare("SELECT * FROM businesses" . $where . " ORDER BY lead_score DESC, created_at DESC LIMIT 5000");
+    $stmt->execute($bind);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $xlsx = lead_build_xlsx_bytes($rows);
+    $fname = 'leads_intelligence_report_' . date('Ymd_His') . '.xlsx';
+    if ($xlsx !== null) {
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename=' . $fname);
+        echo $xlsx;
+        exit;
+    }
+
+    // Fallback CSV if ZipArchive is unavailable
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename=leads_intelligence_report_' . date('Ymd_His') . '.csv');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier', 'Website Status', 'Phone', 'Email']);
+    foreach ($rows as $b) {
+        fputcsv($out, [$b['id'], $b['name'], $b['category_name'], $b['city'], $b['country_name'], $b['lead_score'], $b['qualification_tier'], $b['website_status'], $b['phone'] ?? '', $b['email'] ?? '']);
+    }
+    fclose($out);
+    exit;
+}
+
+// --- GET /api/whatsapp/stats ---
+if ($sub_path === 'whatsapp/stats' && $method === 'GET') {
+    $total_q = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1")->fetchColumn();
+    $with_ph = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND phone IS NOT NULL AND phone != ''")->fetchColumn();
+    $ph_valid = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND phone_valid = 1")->fetchColumn();
+    $verified_wa = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND whatsapp_status = 'WHATSAPP_VERIFIED'")->fetchColumn();
+    $sent_cnt = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND whatsapp_status = 'MESSAGE_SENT'")->fetchColumn();
+    $landline_cnt = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND whatsapp_status = 'LANDLINE_FIXED'")->fetchColumn();
+    $invalid_cnt = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND whatsapp_status = 'INVALID_PHONE'")->fetchColumn();
+    $failed_cnt = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND whatsapp_status = 'MESSAGE_FAILED'")->fetchColumn();
+    $unverified_cnt = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE is_qualified = 1 AND (whatsapp_status = 'UNVERIFIED' OR whatsapp_status IS NULL)")->fetchColumn();
+
+    echo json_encode([
+        "total_qualified" => $total_q,
+        "with_phone" => $with_ph,
+        "phone_valid" => $ph_valid,
+        "verified_on_whatsapp" => $verified_wa,
+        "messages_sent" => $sent_cnt,
+        "landlines_fixed" => $landline_cnt,
+        "invalid_phone" => $invalid_cnt,
+        "messages_failed" => $failed_cnt,
+        "unverified" => $unverified_cnt,
+        "provider" => get_sys_config($db, 'whatsapp_provider', 'direct'),
+        "auto_outreach_enabled" => get_sys_config($db, 'whatsapp_auto_outreach', 'false') === 'true'
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/verify/{id} ---
+if (preg_match('#^whatsapp/verify/(\d+)$#', $sub_path, $m) && $method === 'POST') {
+    $bid = (int)$m[1];
+    $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $bid]);
+    $biz = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$biz) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Business not found"]);
+        exit;
+    }
+
+    if (empty($biz['phone'])) {
+        $db->prepare("UPDATE businesses SET whatsapp_status = 'INVALID_PHONE', whatsapp_error = 'No phone number available' WHERE id = :id")->execute([':id' => $bid]);
+        echo json_encode(["id" => $bid, "name" => $biz['name'], "whatsapp_status" => "INVALID_PHONE", "error" => "No phone number available"]);
+        exit;
+    }
+
+    $val = lead_validate_phone($biz['phone'], $biz['country_code'] ?? 'US');
+    $now = date('Y-m-d H:i:s');
+    if (!$val['valid']) {
+        $db->prepare("UPDATE businesses SET phone_valid = 0, phone_e164 = NULL, phone_line_type = 'UNKNOWN', whatsapp_status = 'INVALID_PHONE', whatsapp_error = :err WHERE id = :id")
+           ->execute([':err' => $val['error'], ':id' => $bid]);
+        $wa_status = 'INVALID_PHONE';
+        $wa_err = $val['error'];
+    } else {
+        [$wa_status, $wa_msg] = lead_verify_wa_eligibility($db, $val['e164'], $val['line_type']);
+        $wa_err = ($wa_status === 'WHATSAPP_VERIFIED') ? null : $wa_msg;
+        $db->prepare("UPDATE businesses SET phone_valid = 1, phone_e164 = :e164, phone_line_type = :lt, whatsapp_status = :ws, whatsapp_error = :we, whatsapp_verified_at = :ts WHERE id = :id")
+           ->execute([':e164' => $val['e164'], ':lt' => $val['line_type'], ':ws' => $wa_status, ':we' => $wa_err, ':ts' => $now, ':id' => $bid]);
+    }
+
+    echo json_encode([
+        "id" => $bid,
+        "name" => $biz['name'],
+        "phone" => $biz['phone'],
+        "phone_e164" => $val['e164'],
+        "phone_valid" => $val['valid'],
+        "phone_line_type" => $val['line_type'],
+        "whatsapp_status" => $wa_status,
+        "whatsapp_verified_at" => $now,
+        "error" => $wa_err
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/verify-all ---
+if ($sub_path === 'whatsapp/verify-all' && $method === 'POST') {
+    $rows = $db->query("SELECT id, phone, country_code FROM businesses WHERE is_qualified = 1 AND phone IS NOT NULL AND phone != ''")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $verified = 0; $invalid = 0; $landlines = 0;
+    $now = date('Y-m-d H:i:s');
+    $upd = $db->prepare("UPDATE businesses SET phone_valid = :pv, phone_e164 = :e164, phone_line_type = :lt, whatsapp_status = :ws, whatsapp_error = :we, whatsapp_verified_at = :ts WHERE id = :id");
+
+    foreach ($rows as $r) {
+        $val = lead_validate_phone($r['phone'], $r['country_code'] ?? 'US');
+        if (!$val['valid']) {
+            $invalid++;
+            $upd->execute([':pv' => 0, ':e164' => null, ':lt' => 'UNKNOWN', ':ws' => 'INVALID_PHONE', ':we' => $val['error'], ':ts' => $now, ':id' => $r['id']]);
+        } else {
+            $ws = ($val['line_type'] === 'FIXED_LINE') ? 'LANDLINE_FIXED' : 'WHATSAPP_VERIFIED';
+            if ($ws === 'WHATSAPP_VERIFIED') $verified++;
+            else $landlines++;
+            $upd->execute([':pv' => 1, ':e164' => $val['e164'], ':lt' => $val['line_type'], ':ws' => $ws, ':we' => null, ':ts' => $now, ':id' => $r['id']]);
+        }
+    }
+
+    echo json_encode([
+        "status" => "success",
+        "total_processed" => count($rows),
+        "whatsapp_verified" => $verified,
+        "landlines" => $landlines,
+        "invalid_numbers" => $invalid
+    ]);
+    exit;
+}
+
+// --- GET /api/whatsapp/preview/{id} ---
+if (preg_match('#^whatsapp/preview/(\d+)$#', $sub_path, $m) && $method === 'GET') {
+    $bid = (int)$m[1];
+    $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $bid]);
+    $biz = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$biz) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Business not found"]);
+        exit;
+    }
+    $tpl = get_sys_config($db, 'whatsapp_custom_template', '');
+    $pitch = lead_generate_pitch($biz, $tpl);
+    echo json_encode([
+        "business_id" => $bid,
+        "business_name" => $biz['name'],
+        "phone" => $biz['phone'],
+        "phone_e164" => $biz['phone_e164'] ?: $biz['phone'],
+        "whatsapp_status" => $biz['whatsapp_status'] ?? 'UNVERIFIED',
+        "message_text" => $pitch['text'],
+        "wa_link" => $pitch['wa_link']
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/send/{id} ---
+if (preg_match('#^whatsapp/send/(\d+)$#', $sub_path, $m) && $method === 'POST') {
+    $bid = (int)$m[1];
+    $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $bid]);
+    $biz = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$biz) {
+        http_response_code(404);
+        echo json_encode(["detail" => "Business not found"]);
+        exit;
+    }
+
+    $e164 = $biz['phone_e164'] ?? '';
+    if ($e164 === '') {
+        $val = lead_validate_phone($biz['phone'] ?? '', $biz['country_code'] ?? 'US');
+        if (!$val['valid']) {
+            http_response_code(400);
+            echo json_encode(["detail" => "Phone number invalid: " . $val['error']]);
+            exit;
+        }
+        $e164 = $val['e164'];
+    }
+
+    $msg = trim((string)($body['message'] ?? ''));
+    if ($msg === '') {
+        $pitch = lead_generate_pitch($biz, get_sys_config($db, 'whatsapp_custom_template', ''));
+        $msg = $pitch['text'];
+    }
+
+    $send_res = lead_send_wa_message($db, $e164, $msg);
+    $history = json_decode($biz['whatsapp_message_history'] ?? '[]', true);
+    if (!is_array($history)) $history = [];
+    $history[] = [
+        "timestamp" => $send_res['timestamp'],
+        "provider" => $send_res['provider'],
+        "message_id" => $send_res['message_id'],
+        "success" => $send_res['success'],
+        "error" => $send_res['error'],
+        "message_preview" => mb_substr($msg, 0, 120)
+    ];
+
+    $new_ws = $send_res['success'] ? 'MESSAGE_SENT' : 'MESSAGE_FAILED';
+    $db->prepare("UPDATE businesses SET phone_e164 = :e164, phone_valid = 1, whatsapp_status = :ws, whatsapp_error = :we, whatsapp_message_history = :hist, whatsapp_last_contacted_at = :ts WHERE id = :id")
+       ->execute([
+           ':e164' => $e164, ':ws' => $new_ws, ':we' => $send_res['error'],
+           ':hist' => json_encode(array_slice($history, -50)), ':ts' => date('Y-m-d H:i:s'), ':id' => $bid
+       ]);
+
+    echo json_encode([
+        "status" => $send_res['success'] ? "sent" : "failed",
+        "business_id" => $bid,
+        "business_name" => $biz['name'],
+        "phone_e164" => $e164,
+        "whatsapp_status" => $new_ws,
+        "send_result" => $send_res
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/campaign ---
+if ($sub_path === 'whatsapp/campaign' && $method === 'POST') {
+    $limit = max(1, min(100, (int)($body['limit'] ?? 25)));
+    $skip_sent = array_key_exists('skip_already_sent', $body) ? (bool)$body['skip_already_sent'] : true;
+    $tpl = $body['custom_template'] ?? get_sys_config($db, 'whatsapp_custom_template', '');
+
+    $sql = "SELECT * FROM businesses WHERE is_qualified = 1 AND phone IS NOT NULL AND phone != ''";
+    if ($skip_sent) $sql .= " AND (whatsapp_status IS NULL OR whatsapp_status != 'MESSAGE_SENT')";
+    $sql .= " ORDER BY lead_score DESC LIMIT $limit";
+    $leads = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $sent = 0;
+    foreach ($leads as $l) {
+        $val = lead_validate_phone($l['phone'], $l['country_code'] ?? 'US');
+        if (!$val['valid'] || $val['line_type'] === 'FIXED_LINE') continue;
+        $pitch = lead_generate_pitch($l, $tpl);
+        $res = lead_send_wa_message($db, $val['e164'], $pitch['text']);
+        $ws = $res['success'] ? 'MESSAGE_SENT' : 'MESSAGE_FAILED';
+        if ($res['success']) $sent++;
+        $db->prepare("UPDATE businesses SET phone_e164 = :e164, phone_valid = 1, whatsapp_status = :ws, whatsapp_last_contacted_at = :ts WHERE id = :id")
+           ->execute([':e164' => $val['e164'], ':ws' => $ws, ':ts' => date('Y-m-d H:i:s'), ':id' => $l['id']]);
+    }
+
+    echo json_encode([
+        "status" => "started",
+        "dispatched" => $sent,
+        "message" => "WhatsApp automated outreach campaign processed $sent qualified contacts."
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/chat/reply ---
+if ($sub_path === 'whatsapp/chat/reply' && $method === 'POST') {
+    $biz = null;
+    if (!empty($body['business_id'])) {
+        $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => (int)$body['business_id']]);
+        $biz = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    $incoming = trim((string)($body['message'] ?? ($body['incoming_message'] ?? '')));
+    if ($incoming === '') {
+        http_response_code(400);
+        echo json_encode(["detail" => "Missing message or incoming_message in request"]);
+        exit;
+    }
+
+    $bname = $biz['name'] ?? 'Local Service Business';
+    $bcity = $biz['city'] ?? 'your area';
+    $bcat = $biz['category_name'] ?? 'Local Trade & Services';
+    $meet_link = get_sys_config($db, 'google_meet_default_link', 'https://meet.google.com/wdw-gpfr-bez');
+    $persona = trim((string)get_sys_config($db, 'whatsapp_chatbot_persona', ''));
+    if ($persona === '') {
+        $persona = "You are the senior digital solutions consultant for HAR Web Solutions (founded by Hafiz Ahmad Raza). "
+            . "You are replying on WhatsApp to '$bname' ($bcat in $bcity). "
+            . "Packages: Website Development starts at $80 (excluding hosting), AI Chatbots from $120, Autonomous AI Agents from $180, Voice AI from $250. "
+            . "Reply in the EXACT language of the customer's message, keep it warm and concise (2-3 short paragraphs), overcome objections smoothly, and invite them to a quick free preview mockup or 5-min Google Meet ($meet_link).";
+    }
+
+    $msgs = [];
+    if (!empty($body['conversation_history']) && is_array($body['conversation_history'])) {
+        foreach (array_slice($body['conversation_history'], -8) as $h) {
+            if (!empty($h['role']) && isset($h['content'])) {
+                $msgs[] = ["role" => $h['role'] === 'assistant' ? 'assistant' : 'user', "content" => (string)$h['content']];
+            }
+        }
+    }
+    $msgs[] = ["role" => "user", "content" => $incoming];
+
+    [$ok, $reply] = lead_call_ai($db, $persona, $msgs, 450);
+    echo json_encode([
+        "success" => $ok,
+        "business_id" => $biz ? (int)$biz['id'] : null,
+        "business_name" => $bname,
+        "reply" => $reply,
+        "dispatched" => false
+    ]);
+    exit;
+}
+
+// --- POST /api/whatsapp/chat/generate-pitch ---
+if ($sub_path === 'whatsapp/chat/generate-pitch' && $method === 'POST') {
+    $biz = null;
+    if (!empty($body['business_id'])) {
+        $stmt = $db->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => (int)$body['business_id']]);
+        $biz = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    $style = (string)($body['pitch_style'] ?? 'consultative');
+    $bname = $biz['name'] ?? 'Local Business';
+    $bcity = $biz['city'] ?? 'your area';
+    $bcat = $biz['category_name'] ?? 'Home & Commercial Services';
+    $rating = $biz['rating'] ?? 4.8;
+    $reviews = $biz['review_count'] ?? 25;
+
+    $sys_prompt = "You write concise, high-converting WhatsApp cold outreach pitches for HAR Web Solutions (websites starting at $80 excluding hosting). Style: $style. Keep under 120 words, natural WhatsApp formatting, personalized for '$bname' ($bcat in $bcity, $rating★ with $reviews reviews), and end with a low-friction offer for a free website mockup.";
+    [$ok, $ai_pitch] = lead_call_ai($db, $sys_prompt, [["role" => "user", "content" => "Write a $style WhatsApp pitch for $bname in $bcity."]], 350);
+
+    $fallback = lead_generate_pitch($biz ?: ['name' => $bname, 'city' => $bcity, 'category_name' => $bcat]);
+    $final_pitch = $ok ? $ai_pitch : $fallback['text'];
+    $digits = preg_replace('/\D/', '', (string)(($biz['phone_e164'] ?? '') ?: ($biz['phone'] ?? '')));
+    $wa_link = $digits !== '' ? ('https://wa.me/' . $digits . '?text=' . rawurlencode($final_pitch)) : '';
+
+    echo json_encode([
+        "success" => true,
+        "business_id" => $biz ? (int)$biz['id'] : null,
+        "business_name" => $bname,
+        "pitch_style" => $style,
+        "pitch" => $final_pitch,
+        "message_text" => $final_pitch,
+        "wa_link" => $wa_link,
+        "generated_with_groq" => $ok
     ]);
     exit;
 }

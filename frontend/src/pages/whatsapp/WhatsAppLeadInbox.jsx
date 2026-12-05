@@ -58,8 +58,8 @@ export default function WhatsAppLeadInbox({ onNavigate }) {
         only_no_website: onlyNoWebsite,
         limit: 100
       });
-      setLeads(res.leads || []);
-      setTotal(res.total || 0);
+      setLeads(Array.isArray(res?.leads) ? res.leads : []);
+      setTotal(Number(res?.total || 0));
     } catch (err) {
       console.error(err);
     } finally {

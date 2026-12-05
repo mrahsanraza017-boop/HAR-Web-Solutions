@@ -81,13 +81,14 @@ export default function WhatsAppOutreach({ onSelectProspect }) {
         fetchProspects({ page: 1, page_size: 100, qualified_only: true }),
         fetchWhatsAppSettings()
       ]);
-      setStats(statsData);
-      setProspects(leadsData.items || []);
-      setAutoOutreach(settingsData.whatsapp_auto_outreach || false);
+      setStats(statsData && typeof statsData === 'object' ? statsData : null);
+      const items = Array.isArray(leadsData?.items) ? leadsData.items : [];
+      setProspects(items);
+      setAutoOutreach(Boolean(settingsData?.whatsapp_auto_outreach));
 
       // Auto-select first lead if none selected
-      if (!selectedLead && leadsData.items && leadsData.items.length > 0) {
-        handleOpenPreview(leadsData.items[0].id, leadsData.items);
+      if (!selectedLead && items.length > 0) {
+        handleOpenPreview(items[0].id, items);
       }
     } catch (e) {
       console.error(e);
@@ -267,7 +268,7 @@ export default function WhatsAppOutreach({ onSelectProspect }) {
     }
   };
 
-  const filteredProspects = prospects.filter(p => {
+  const filteredProspects = (Array.isArray(prospects) ? prospects : []).filter(p => {
     if (filterStatus === 'VERIFIED' && p.whatsapp_status !== 'WHATSAPP_VERIFIED') return false;
     if (filterStatus === 'SENT' && p.whatsapp_status !== 'MESSAGE_SENT') return false;
     if (filterStatus === 'PENDING' && (p.whatsapp_status === 'MESSAGE_SENT' || p.whatsapp_status === 'INVALID_PHONE')) return false;

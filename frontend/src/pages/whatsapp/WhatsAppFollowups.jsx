@@ -37,7 +37,7 @@ export default function WhatsAppFollowups() {
     setLoading(true);
     try {
       const data = await fetchWhatsAppFollowUps(null, filterOverdue);
-      setFollowups(data || []);
+      setFollowups(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -48,9 +48,10 @@ export default function WhatsAppFollowups() {
   const loadLeadsForDropdown = async () => {
     try {
       const res = await fetchWhatsAppLeads({ limit: 50 });
-      setLeads(res.leads || []);
-      if (res.leads && res.leads.length > 0 && !form.lead_id) {
-        setForm(f => ({ ...f, lead_id: res.leads[0].id }));
+      const safeLeads = Array.isArray(res?.leads) ? res.leads : [];
+      setLeads(safeLeads);
+      if (safeLeads.length > 0 && !form.lead_id) {
+        setForm(f => ({ ...f, lead_id: safeLeads[0].id }));
       }
     } catch (err) {
       console.error(err);

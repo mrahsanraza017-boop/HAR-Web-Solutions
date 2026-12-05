@@ -66,9 +66,9 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
         min_score: minScore ? Number(minScore) : undefined,
         qualified_only: viewMode === 'qualified'
       });
-      setProspects(data.items || []);
-      setTotal(data.total || 0);
-      setTotalPages(data.total_pages || 1);
+      setProspects(Array.isArray(data?.items) ? data.items : []);
+      setTotal(Number(data?.total || 0));
+      setTotalPages(Number(data?.total_pages || 1));
     } catch (e) {
       console.error(e);
     } finally {
@@ -262,7 +262,7 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                   </td>
                 </tr>
               ) : (
-                prospects.map((b) => (
+                (Array.isArray(prospects) ? prospects : []).map((b) => (
                   <tr
                     key={b.id}
                     onClick={() => onSelectProspect(b)}
@@ -353,7 +353,7 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                           ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
                           : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
                       }`}>
-                        {b.website_status.replace('_', ' ')}
+                        {(b.website_status || 'NO_WEBSITE').replace(/_/g, ' ')}
                       </span>
                     </td>
 

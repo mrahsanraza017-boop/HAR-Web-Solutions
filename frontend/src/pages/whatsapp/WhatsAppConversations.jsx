@@ -36,9 +36,10 @@ export default function WhatsAppConversations() {
     setLoading(true);
     try {
       const list = await fetchWhatsAppConversations();
-      setConversations(list || []);
-      if (list && list.length > 0 && !selectedLeadId) {
-        setSelectedLeadId(list[0].lead_id);
+      const safeList = Array.isArray(list) ? list : [];
+      setConversations(safeList);
+      if (safeList.length > 0 && !selectedLeadId) {
+        setSelectedLeadId(safeList[0].lead_id);
       }
     } catch (err) {
       console.error(err);
