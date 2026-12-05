@@ -25,10 +25,14 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     social_only = soc_res.scalar_one()
 
     web_found_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "WEBSITE_FOUND"))
-    with_website = web_found_res.scalar_one()
+    biz_with_website = web_found_res.scalar_one()
+    jobs_web_res = await db.execute(select(func.sum(ResearchJob.website_found_count)))
+    jobs_with_website = jobs_web_res.scalar_one() or 0
+    with_website = max(biz_with_website, jobs_with_website)
 
     uncert_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "UNCERTAIN"))
     uncertain = uncert_res.scalar_one()
+    total_discovered = max(total_discovered, verified_no_website + social_only + with_website + uncertain)
 
     # Priority counts
     high_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True))

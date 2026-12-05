@@ -497,7 +497,7 @@ class GoogleMapsDiscoveryEngine:
         country_name: str,
         limit: int
     ) -> List[Dict[str, Any]]:
-        """Query Google Places API (New v1) Text Search in a single request."""
+        """Query Google Places API (New v1) Text Search with pagination to reach no-website businesses."""
         try:
             url = "https://places.googleapis.com/v1/places:searchText"
             headers = {
@@ -505,23 +505,29 @@ class GoogleMapsDiscoveryEngine:
                 "X-Goog-FieldMask": (
                     "places.id,places.displayName,places.formattedAddress,"
                     "places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,"
-                    "places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus"
+                    "places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus,nextPageToken"
                 ),
                 "Content-Type": "application/json",
             }
-            payload = {"textQuery": query, "maxResultCount": min(20, max(1, limit))}
+            businesses = []
+            page_token = None
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                if resp.status_code == 200:
-                    places = resp.json().get("places", [])
-                    businesses = []
-                    for place in places[:limit]:
+                for _ in range(3):
+                    payload = {"textQuery": query, "maxResultCount": 20}
+                    if page_token:
+                        payload["pageToken"] = page_token
+                    resp = await client.post(url, headers=headers, json=payload)
+                    if resp.status_code != 200:
+                        break
+                    data = resp.json()
+                    for place in data.get("places", []):
                         place_id = place.get("id")
                         name = (place.get("displayName") or {}).get("text")
                         if not name:
                             continue
                         loc = place.get("location") or {}
                         phone = place.get("internationalPhoneNumber") or place.get("nationalPhoneNumber")
+                        website_uri = place.get("websiteUri")
                         maps_url = place.get("googleMapsUri") or (f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else None)
                         businesses.append({
                             "place_id": place_id,
@@ -538,13 +544,17 @@ class GoogleMapsDiscoveryEngine:
                             "phone_source_url": maps_url,
                             "email": None,
                             "google_maps_url": maps_url,
-                            "website_url": place.get("websiteUri"),
+                            "website_url": website_uri,
+                            "screen_confirmed_no_web": website_uri is None or str(website_uri).strip() == "",
                             "rating": float(place.get("rating", 4.5)),
                             "review_count": int(place.get("userRatingCount", 5)),
                             "operating_status": "OPERATIONAL" if place.get("businessStatus") != "CLOSED_PERMANENTLY" else "CLOSED_PERMANENTLY",
                             "business_hours": None,
                         })
-                    return businesses
+                    page_token = data.get("nextPageToken")
+                    if not page_token or len(businesses) >= max(limit, 40):
+                        break
+            return businesses
         except Exception:
             pass
         return []
@@ -598,6 +608,10 @@ class GoogleMapsDiscoveryEngine:
                         ext = it.get("extratags") or {}
                         phone = ext.get("phone") or ext.get("contact:phone")
                         website = ext.get("website") or ext.get("contact:website") or ext.get("url")
+                        social_tag = ext.get("contact:facebook") or ext.get("contact:instagram")
+                        # Skip OSM listings with no phone/social metadata so untagged website-owners aren't misclassified
+                        if not phone and not social_tag and not website:
+                            continue
                         maps_url = f"https://www.google.com/maps/search/?api=1&query={quote_plus(bname + ' ' + city)}"
                         businesses.append({
                             "place_id": f"osm_{it.get('osm_id') or re.sub(r'[^a-zA-Z0-9]', '', bname.lower())}",
@@ -614,7 +628,8 @@ class GoogleMapsDiscoveryEngine:
                             "phone_source_url": maps_url,
                             "email": ext.get("email") or ext.get("contact:email"),
                             "google_maps_url": maps_url,
-                            "website_url": website,
+                            "website_url": website or social_tag,
+                            "screen_confirmed_no_web": bool(not website and (phone or social_tag)),
                             "rating": 4.6,
                             "review_count": 12,
                             "operating_status": "OPERATIONAL",
@@ -622,46 +637,6 @@ class GoogleMapsDiscoveryEngine:
                         })
                         if len(businesses) >= limit:
                             return businesses
-
-                # Photon fallback
-                ph_resp = await client.get(
-                    "https://photon.komoot.io/api/",
-                    params={"q": f"{keyword} {city}", "limit": min(15, max(5, limit))},
-                    headers={"User-Agent": "curl/8.0", "Accept": "application/json"},
-                )
-                if ph_resp.status_code == 200:
-                    for feat in ph_resp.json().get("features", []):
-                        props = feat.get("properties") or {}
-                        bname = (props.get("name") or "").strip()
-                        if len(bname) < 3 or bname.lower() in seen_names:
-                            continue
-                        seen_names.add(bname.lower())
-                        coords = (feat.get("geometry") or {}).get("coordinates") or [None, None]
-                        addr_parts = [p for p in [props.get("street"), props.get("housenumber"), props.get("city") or city, props.get("country") or country_name] if p]
-                        maps_url = f"https://www.google.com/maps/search/?api=1&query={quote_plus(bname + ' ' + city)}"
-                        businesses.append({
-                            "place_id": f"photon_{props.get('osm_id') or re.sub(r'[^a-zA-Z0-9]', '', bname.lower())}",
-                            "name": bname,
-                            "category_id": category_id,
-                            "category_name": category_name,
-                            "address": ", ".join(addr_parts) or f"{city}, {country_name}",
-                            "city": city,
-                            "country_code": country_code.upper(),
-                            "country_name": country_name,
-                            "latitude": float(coords[1]) if coords[1] is not None else None,
-                            "longitude": float(coords[0]) if coords[0] is not None else None,
-                            "phone": None,
-                            "phone_source_url": maps_url,
-                            "email": None,
-                            "google_maps_url": maps_url,
-                            "website_url": None,
-                            "rating": 4.5,
-                            "review_count": 8,
-                            "operating_status": "OPERATIONAL",
-                            "business_hours": None,
-                        })
-                        if len(businesses) >= limit:
-                            break
         except Exception:
             pass
         return businesses

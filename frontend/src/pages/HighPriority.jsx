@@ -8,7 +8,8 @@ import {
   Copy, 
   Sparkles, 
   ArrowUpRight,
-  ShieldCheck
+  ShieldCheck,
+  ExternalLink
 } from 'lucide-react';
 import { fetchProspects, getExportCsvUrl, getExportExcelUrl } from '../api';
 
@@ -156,9 +157,24 @@ export default function HighPriority({ onSelectProspect }) {
                     )}
                   </div>
 
-                  <span className="text-[11px] font-semibold text-emerald-400 group-hover:translate-x-1 transition-transform flex items-center gap-0.5">
-                    View Full Dossier <ArrowUpRight className="w-3 h-3" />
-                  </span>
+                  <div className="flex items-center gap-2.5">
+                    {b.google_maps_url && (
+                      <a
+                        href={b.google_maps_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition-colors"
+                        title="Open exact Google Maps profile"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Google Maps
+                      </a>
+                    )}
+                    <span className="text-[11px] font-semibold text-emerald-400 group-hover:translate-x-1 transition-transform flex items-center gap-0.5">
+                      View Full Dossier <ArrowUpRight className="w-3 h-3" />
+                    </span>
+                  </div>
                 </div>
 
               </div>

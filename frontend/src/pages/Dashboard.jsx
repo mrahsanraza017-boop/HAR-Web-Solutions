@@ -13,7 +13,8 @@ import {
   Sparkles,
   Phone,
   Mail,
-  Download
+  Download,
+  ExternalLink
 } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import { fetchDashboardStats, fetchProspects, getExportCsvUrl, getExportExcelUrl } from '../api';
@@ -289,15 +290,30 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectProspect(b);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold group-hover:text-emerald-300"
-                    >
-                      Dossier
-                    </button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      {b.google_maps_url && (
+                        <a
+                          href={b.google_maps_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/25 text-xs font-semibold transition-colors"
+                          title="Open exact Google Maps profile"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Maps
+                        </a>
+                      )}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectProspect(b);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold group-hover:text-emerald-300"
+                      >
+                        Dossier
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

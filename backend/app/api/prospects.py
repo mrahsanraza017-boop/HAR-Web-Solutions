@@ -29,6 +29,9 @@ async def list_prospects(
 
     if qualified_only:
         filters.append(Business.is_qualified == True)
+        filters.append(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]))
+    elif not website_status:
+        filters.append(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]))
     if country_code:
         filters.append(Business.country_code == country_code.upper())
     if category_id:

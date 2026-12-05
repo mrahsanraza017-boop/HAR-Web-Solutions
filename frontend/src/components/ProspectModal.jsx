@@ -206,15 +206,26 @@ export default function ProspectModal({ prospect, onClose }) {
             <div className="p-3.5 rounded-2xl bg-slate-800/40 border border-slate-750 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {prospect.google_maps_url && (
-                  <a
-                    href={prospect.google_maps_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-700/60 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors"
-                  >
-                    <ExternalLink className="w-3 h-3 text-emerald-400" />
-                    Maps
-                  </a>
+                  <div className="flex items-center gap-1">
+                    <a
+                      href={prospect.google_maps_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-300 transition-colors"
+                      title={prospect.google_maps_url}
+                    >
+                      <ExternalLink className="w-3 h-3 text-emerald-400" />
+                      Google Maps Profile
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(prospect.google_maps_url, 'Google Maps link')}
+                      className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700/50 cursor-pointer"
+                      title="Copy exact Google Maps URL"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
                 {prospect.facebook_url && (
                   <a

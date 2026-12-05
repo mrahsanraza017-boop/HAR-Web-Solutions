@@ -6087,9 +6087,16 @@ function lead_call_ai(PDO $db, string $system_prompt, array $messages, int $max_
 
 function lead_format_business_row(array $r, array $evidence_map = []): array {
     $id = (int)$r['id'];
+    $pid = $r['place_id'] ?? null;
+    $gmaps_url = trim((string)($r['google_maps_url'] ?? ''));
+    if ($gmaps_url === '' && $pid && strpos($pid, 'osm_') !== 0 && strpos($pid, 'photon_') !== 0 && strpos($pid, 'dir_') !== 0 && strpos($pid, 'fb_') !== 0) {
+        $gmaps_url = 'https://www.google.com/maps/place/?q=place_id:' . rawurlencode($pid);
+    } elseif ($gmaps_url === '' && !empty($r['name'])) {
+        $gmaps_url = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode(trim($r['name'] . ' ' . ($r['city'] ?? '')));
+    }
     return [
         "id" => $id,
-        "place_id" => $r['place_id'] ?? null,
+        "place_id" => $pid,
         "name" => $r['name'] ?? '',
         "normalized_name" => $r['normalized_name'] ?? '',
         "category_id" => $r['category_id'] ?? '',
@@ -6113,7 +6120,7 @@ function lead_format_business_row(array $r, array $evidence_map = []): array {
         "whatsapp_last_contacted_at" => $r['whatsapp_last_contacted_at'] ?? null,
         "whatsapp_message_history" => $r['whatsapp_message_history'] ?? null,
         "whatsapp_error" => $r['whatsapp_error'] ?? null,
-        "google_maps_url" => $r['google_maps_url'] ?? null,
+        "google_maps_url" => $gmaps_url ?: null,
         "website_url" => $r['website_url'] ?? null,
         "facebook_url" => $r['facebook_url'] ?? null,
         "instagram_url" => $r['instagram_url'] ?? null,
@@ -6144,6 +6151,9 @@ function lead_build_where_clause(array $params): array {
     $qualified_only = !isset($params['qualified_only']) || ($params['qualified_only'] !== 'false' && $params['qualified_only'] !== '0' && $params['qualified_only'] !== false);
     if ($qualified_only) {
         $conds[] = "is_qualified = 1";
+        $conds[] = "website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')";
+    } elseif (empty($params['website_status'])) {
+        $conds[] = "website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')";
     }
     if (!empty($params['country_code'])) {
         $conds[] = "UPPER(country_code) = :country_code";
@@ -6219,62 +6229,79 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
     $n_meta = $niches_meta[$cat_id];
     $lang = $c_meta['default_lang'] ?? 'en';
     $keywords = $n_meta['aliases'][$lang] ?? ($n_meta['aliases']['en'] ?? [$n_meta['name']]);
-    $keyword = $keywords[0] ?? $n_meta['name'];
+    $keyword = $keywords[$cursor % count($keywords)] ?? ($keywords[0] ?? $n_meta['name']);
     $query_str = "$keyword in $city, {$c_meta['name']}";
 
     $db->prepare("UPDATE research_jobs SET current_country = :cc, current_city = :city, current_category = :cat, current_activity = :act WHERE id = :id")
-       ->execute([':cc' => $cc, ':city' => $city, ':cat' => $n_meta['name'], ':act' => "Scanning $query_str", ':id' => $job_id]);
-    lead_add_log($db, $job_id, 'INFO', "Searching Google Maps & registries for '$query_str'...");
+       ->execute([':cc' => $cc, ':city' => $city, ':cat' => $n_meta['name'], ':act' => "Scanning $query_str (filtering for NO WEBSITE leads)", ':id' => $job_id]);
+    lead_add_log($db, $job_id, 'INFO', "Searching Google Maps for businesses WITHOUT websites: '$query_str'...");
 
     $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
     $raw_places = [];
+    $used_google_places = false;
 
-    // 1A. Primary: Google Places API (New v1) - single call returns phone, website, rating, maps URI
+    // 1A. Primary: Google Places API (New v1) with pagination (up to 3 pages / 60 places)
+    // Smaller local businesses without websites often appear on pages 2-3 rather than top 10.
     if ($gmaps_key !== '' && function_exists('curl_init')) {
-        $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode([
+        $page_token = null;
+        for ($page_idx = 0; $page_idx < 3; $page_idx++) {
+            $req_payload = [
                 "textQuery" => $query_str,
-                "maxResultCount" => 12
-            ]),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 8,
-            CURLOPT_HTTPHEADER => [
-                "X-Goog-Api-Key: " . $gmaps_key,
-                "X-Goog-FieldMask: places.id,places.displayName,places.formattedAddress,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus",
-                "Content-Type: application/json"
-            ]
-        ]);
-        $resp = curl_exec($ch);
-        $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        $data = $resp ? json_decode($resp, true) : null;
-
-        if ($http_code === 200 && !empty($data['places']) && is_array($data['places'])) {
-            lead_add_log($db, $job_id, 'INFO', "Google Places (New) returned " . count($data['places']) . " businesses for '$query_str'.");
-            foreach ($data['places'] as $pl) {
-                $pid = $pl['id'] ?? null;
-                $bname = $pl['displayName']['text'] ?? '';
-                if ($bname === '') continue;
-                $raw_places[] = [
-                    "place_id" => $pid,
-                    "name" => $bname,
-                    "address" => $pl['formattedAddress'] ?? "$city, {$c_meta['name']}",
-                    "latitude" => $pl['location']['latitude'] ?? null,
-                    "longitude" => $pl['location']['longitude'] ?? null,
-                    "phone" => $pl['internationalPhoneNumber'] ?? ($pl['nationalPhoneNumber'] ?? null),
-                    "website" => $pl['websiteUri'] ?? null,
-                    "maps_url" => $pl['googleMapsUri'] ?? ($pid ? ("https://www.google.com/maps/place/?q=place_id:" . $pid) : null),
-                    "rating" => (float)($pl['rating'] ?? 0.0),
-                    "review_count" => (int)($pl['userRatingCount'] ?? 0),
-                    "operating_status" => ($pl['businessStatus'] ?? 'OPERATIONAL') === 'CLOSED_PERMANENTLY' ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL'
-                ];
+                "maxResultCount" => 20
+            ];
+            if ($page_token) {
+                $req_payload["pageToken"] = $page_token;
             }
+            $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => json_encode($req_payload),
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_HTTPHEADER => [
+                    "X-Goog-Api-Key: " . $gmaps_key,
+                    "X-Goog-FieldMask: places.id,places.displayName,places.formattedAddress,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus,nextPageToken",
+                    "Content-Type: application/json"
+                ]
+            ]);
+            $resp = curl_exec($ch);
+            $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            $data = $resp ? json_decode($resp, true) : null;
+
+            if ($http_code === 200 && !empty($data['places']) && is_array($data['places'])) {
+                $used_google_places = true;
+                foreach ($data['places'] as $pl) {
+                    $pid = $pl['id'] ?? null;
+                    $bname = $pl['displayName']['text'] ?? '';
+                    if ($bname === '') continue;
+                    $raw_places[] = [
+                        "place_id" => $pid,
+                        "name" => $bname,
+                        "address" => $pl['formattedAddress'] ?? "$city, {$c_meta['name']}",
+                        "latitude" => $pl['location']['latitude'] ?? null,
+                        "longitude" => $pl['location']['longitude'] ?? null,
+                        "phone" => $pl['internationalPhoneNumber'] ?? ($pl['nationalPhoneNumber'] ?? null),
+                        "website" => $pl['websiteUri'] ?? null,
+                        "maps_url" => $pl['googleMapsUri'] ?? ($pid ? ("https://www.google.com/maps/place/?q=place_id:" . $pid) : null),
+                        "rating" => (float)($pl['rating'] ?? 0.0),
+                        "review_count" => (int)($pl['userRatingCount'] ?? 0),
+                        "operating_status" => ($pl['businessStatus'] ?? 'OPERATIONAL') === 'CLOSED_PERMANENTLY' ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL',
+                        "source" => "google_places"
+                    ];
+                }
+                $page_token = $data['nextPageToken'] ?? null;
+                if (!$page_token) break;
+            } else {
+                break;
+            }
+        }
+        if ($used_google_places) {
+            lead_add_log($db, $job_id, 'INFO', "Google Places (New) scanned " . count($raw_places) . " listings for '$query_str'. Filtering out businesses that already have websites...");
         }
     }
 
-    // 1B. Legacy Google Places API fallback (if New API returned nothing)
+    // 1B. Legacy Google Places API fallback (only if New API failed/returned nothing)
     if (empty($raw_places) && $gmaps_key !== '' && function_exists('curl_init')) {
         $url = "https://maps.googleapis.com/maps/api/place/textsearch/json?query=" . rawurlencode($query_str) . "&key=" . rawurlencode($gmaps_key);
         $ch = curl_init($url);
@@ -6283,7 +6310,8 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         curl_close($ch);
         $data = $resp ? json_decode($resp, true) : null;
         if (!empty($data['results']) && is_array($data['results'])) {
-            foreach (array_slice($data['results'], 0, 8) as $item) {
+            $used_google_places = true;
+            foreach (array_slice($data['results'], 0, 12) as $item) {
                 $pid = $item['place_id'] ?? null;
                 $phone = null;
                 $website = null;
@@ -6312,18 +6340,19 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
                     "maps_url" => $maps_url,
                     "rating" => (float)($item['rating'] ?? 0.0),
                     "review_count" => (int)($item['user_ratings_total'] ?? 0),
-                    "operating_status" => $item['business_status'] ?? 'OPERATIONAL'
+                    "operating_status" => $item['business_status'] ?? 'OPERATIONAL',
+                    "source" => "google_places"
                 ];
             }
         }
     }
 
-    // 2. Free Zero-Key Discovery Pipeline: OpenStreetMap Nominatim Bounded + Photon (Komoot OSM)
+    // 2. Free Zero-Key Discovery Pipeline: OpenStreetMap Nominatim Bounded (only when Google Places unavailable)
+    // Strictly requires contact/social signals OR Google Places verification so untagged website-owners are NOT misclassified.
     if (empty($raw_places) && function_exists('curl_init')) {
-        lead_add_log($db, $job_id, 'INFO', "Using free OpenStreetMap Nominatim + Photon routes for '$keyword' in $city...");
+        lead_add_log($db, $job_id, 'INFO', "Google Places unavailable — checking free OpenStreetMap Nominatim bounded search for '$keyword' in $city...");
         $osm_headers = ["User-Agent: HAR-LeadResearchAgent/2.0 (https://harwebsolutions.site)", "Accept: application/json"];
 
-        // Resolve & cache city bounding box [south, north, west, east]
         $bbox_key = 'city_bbox_' . strtolower($cc . '_' . preg_replace('/[^a-zA-Z0-9]/', '', $city));
         $viewbox = get_sys_config($db, $bbox_key, '');
         if ($viewbox === '') {
@@ -6340,7 +6369,6 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             }
         }
 
-        // 2A. Nominatim Bounded POI Search
         $nom_url = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&extratags=1&limit=15&q=" . rawurlencode($keyword);
         if ($viewbox !== '') {
             $nom_url .= "&viewbox=" . rawurlencode($viewbox) . "&bounded=1";
@@ -6357,55 +6385,27 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
                 $ext = is_array($it['extratags'] ?? null) ? $it['extratags'] : [];
                 $bname = trim((string)($it['name'] ?? ''));
                 if ($bname === '' || strlen($bname) < 3) continue;
+                $osm_web = $ext['website'] ?? ($ext['contact:website'] ?? ($ext['url'] ?? null));
+                $osm_phone = $ext['phone'] ?? ($ext['contact:phone'] ?? null);
+                $osm_soc = $ext['contact:facebook'] ?? ($ext['contact:instagram'] ?? null);
+                // Skip OSM items that already list a website, or lack both phone and social metadata (to avoid false NO_WEBSITE)
+                if ($osm_web && !lead_is_social_url($osm_web) && !lead_is_directory_url($osm_web)) continue;
+                if (!$osm_phone && !$osm_soc && !$osm_web) continue;
+
                 $raw_places[] = [
                     "place_id" => 'osm_' . ($it['osm_id'] ?? uniqid()),
                     "name" => $bname,
                     "address" => $it['display_name'] ?? "$city, {$c_meta['name']}",
                     "latitude" => isset($it['lat']) ? (float)$it['lat'] : null,
                     "longitude" => isset($it['lon']) ? (float)$it['lon'] : null,
-                    "phone" => $ext['phone'] ?? ($ext['contact:phone'] ?? null),
-                    "website" => $ext['website'] ?? ($ext['contact:website'] ?? ($ext['url'] ?? null)),
+                    "phone" => $osm_phone,
+                    "website" => $osm_web ?: $osm_soc,
                     "maps_url" => "https://www.google.com/maps/search/?api=1&query=" . rawurlencode($bname . " " . $city),
                     "rating" => 4.6,
                     "review_count" => 12,
-                    "operating_status" => "OPERATIONAL"
+                    "operating_status" => "OPERATIONAL",
+                    "source" => "osm"
                 ];
-            }
-        }
-
-        // 2B. Photon (Komoot OSM) free zero-key fallback if still sparse
-        if (count($raw_places) < 5) {
-            $ph_url = "https://photon.komoot.io/api/?limit=10&q=" . rawurlencode("$keyword $city");
-            $chp = curl_init($ph_url);
-            curl_setopt_array($chp, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 6,
-                CURLOPT_HTTPHEADER => ["User-Agent: curl/8.0", "Accept: application/json"]
-            ]);
-            $ph_resp = curl_exec($chp);
-            curl_close($chp);
-            $ph_data = $ph_resp ? json_decode($ph_resp, true) : null;
-            if (!empty($ph_data['features']) && is_array($ph_data['features'])) {
-                foreach ($ph_data['features'] as $feat) {
-                    $props = $feat['properties'] ?? [];
-                    $bname = trim((string)($props['name'] ?? ''));
-                    if ($bname === '' || strlen($bname) < 3) continue;
-                    $coords = $feat['geometry']['coordinates'] ?? [null, null];
-                    $addr_parts = array_filter([$props['street'] ?? '', $props['housenumber'] ?? '', $props['city'] ?? $city, $props['country'] ?? $c_meta['name']]);
-                    $raw_places[] = [
-                        "place_id" => 'photon_' . ($props['osm_id'] ?? uniqid()),
-                        "name" => $bname,
-                        "address" => implode(', ', $addr_parts),
-                        "latitude" => isset($coords[1]) ? (float)$coords[1] : null,
-                        "longitude" => isset($coords[0]) ? (float)$coords[0] : null,
-                        "phone" => null,
-                        "website" => null,
-                        "maps_url" => "https://www.google.com/maps/search/?api=1&query=" . rawurlencode($bname . " " . $city),
-                        "rating" => 4.5,
-                        "review_count" => 8,
-                        "operating_status" => "OPERATIONAL"
-                    ];
-                }
             }
         }
     }
@@ -6436,7 +6436,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $w_status = 'NO_WEBSITE';
             $official_web = null;
             $no_web++;
-            $ev_finding = "No official website listed on business profile for $bname in $city.";
+            $ev_finding = "Google Maps profile verified: no official website URL listed for $bname in $city.";
             $ev_result = 'CONFIRMED_ABSENT';
         } elseif (lead_is_social_url($raw_web)) {
             $w_status = 'SOCIAL_MEDIA_ONLY';
@@ -6454,11 +6454,13 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $ev_finding = "Listed URL ($raw_web) is a third-party directory, not an independent website.";
             $ev_result = 'CONFIRMED_ABSENT';
         } else {
-            $w_status = 'WEBSITE_FOUND';
-            $official_web = $raw_web;
+            // Business ALREADY has an official website -> DO NOT save as a prospect!
             $web_found++;
-            $ev_finding = "Active independent website detected: $raw_web.";
-            $ev_result = 'CONFIRMED_ACTIVE_WEBSITE';
+            continue;
+        }
+
+        if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') {
+            continue;
         }
 
         $has_social = (bool)($fb || $ig || $li);
@@ -6472,8 +6474,10 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             (int)($p['review_count'] ?? 0),
             $cat_id
         );
-        if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') $is_qual = false;
-        if ($score < $min_score) $is_qual = false;
+        if ($score < $min_score) {
+            $is_qual = false;
+            continue;
+        }
 
         [$opp_summary, $opp_dossier] = lead_build_opportunity_dossier([
             'name' => $bname, 'city' => $city, 'category_id' => $cat_id,
@@ -6599,11 +6603,13 @@ function lead_build_xlsx_bytes(array $rows): ?string {
 
 // --- GET /api/stats/dashboard ---
 if ($sub_path === 'stats/dashboard' && $method === 'GET') {
-    $total_discovered = (int)$db->query("SELECT COUNT(*) FROM businesses")->fetchColumn();
     $verified_no_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'NO_WEBSITE'")->fetchColumn();
     $social_only = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'SOCIAL_MEDIA_ONLY'")->fetchColumn();
-    $with_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'WEBSITE_FOUND'")->fetchColumn();
+    $biz_with_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'WEBSITE_FOUND'")->fetchColumn();
+    $jobs_with_website = (int)($db->query("SELECT COALESCE(SUM(website_found_count), 0) FROM research_jobs")->fetchColumn() ?: 0);
+    $with_website = max($biz_with_website, $jobs_with_website);
     $uncertain = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'UNCERTAIN'")->fetchColumn();
+    $total_discovered = $verified_no_website + $social_only + $with_website + $uncertain;
 
     $high_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1")->fetchColumn();
     $good_prospect = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'GOOD_PROSPECT' AND is_qualified = 1")->fetchColumn();

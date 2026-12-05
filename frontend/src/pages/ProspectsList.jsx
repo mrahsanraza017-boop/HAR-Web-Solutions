@@ -360,6 +360,19 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                     {/* Action */}
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {b.google_maps_url && (
+                          <a
+                            href={b.google_maps_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition-colors"
+                            title="Open exact Google Maps profile"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Maps
+                          </a>
+                        )}
                         {b.phone && (
                           <button
                             onClick={(e) => {

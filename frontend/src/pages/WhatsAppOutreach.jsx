@@ -509,6 +509,18 @@ export default function WhatsAppOutreach({ onSelectProspect }) {
                           </td>
 
                           <td className="py-3 text-right whitespace-nowrap space-x-1.5">
+                            {biz.google_maps_url && (
+                              <a
+                                href={biz.google_maps_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-semibold border border-sky-500/30"
+                                title="Open exact Google Maps profile"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Maps
+                              </a>
+                            )}
                             <button
                               onClick={() => handleVerifySingle(biz.id)}
                               className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold border border-slate-700 cursor-pointer"
@@ -567,9 +579,23 @@ export default function WhatsAppOutreach({ onSelectProspect }) {
               </div>
 
               {selectedLead && (
-                <span className="text-[10px] font-mono px-2 py-1 rounded bg-slate-800 text-emerald-400 border border-slate-700 max-w-[130px] truncate" title={selectedLead.name}>
-                  {selectedLead.name}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {selectedLead.google_maps_url && (
+                    <a
+                      href={selectedLead.google_maps_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[10px] font-semibold"
+                      title="Open exact Google Maps profile"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      Maps
+                    </a>
+                  )}
+                  <span className="text-[10px] font-mono px-2 py-1 rounded bg-slate-800 text-emerald-400 border border-slate-700 max-w-[130px] truncate" title={selectedLead.name}>
+                    {selectedLead.name}
+                  </span>
+                </div>
               )}
             </div>
 

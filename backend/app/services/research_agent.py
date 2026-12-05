@@ -330,6 +330,20 @@ class AutonomousResearchAgent:
                     has_opportunity=True
                 )
 
+                # Skip businesses that ALREADY have an official website so prospects only contain no-website leads
+                if v_status == "WEBSITE_FOUND":
+                    if job:
+                        job.website_found_count += 1
+                        await session.commit()
+                    await self.log(f"Filtered out '{biz_name}' (already has website: {v_website or raw.get('website_url')}).", level="INFO")
+                    continue
+
+                if v_status == "UNCERTAIN" or (v_status == "SOCIAL_MEDIA_ONLY" and not include_social):
+                    if job:
+                        job.uncertain_count += 1
+                        await session.commit()
+                    continue
+
                 # 5. AI WEBSITE OPPORTUNITY ANALYSIS (for prospects without websites)
                 opp_dossier = None
                 opp_summary = None
