@@ -93,7 +93,7 @@ export async function safeJson(res) {
 }
 
 export async function fetchDashboardStats() {
-  const res = await fetch(`${BASE_URL}/stats/dashboard`);
+  const res = await fetch(`${BASE_URL}/stats/dashboard`, { cache: 'no-store' });
   return safeJson(res);
 }
 
@@ -104,7 +104,7 @@ export async function fetchProspects(params = {}) {
       query.append(key, val);
     }
   });
-  const res = await fetch(`${BASE_URL}/prospects?${query.toString()}`);
+  const res = await fetch(`${BASE_URL}/prospects?${query.toString()}`, { cache: 'no-store' });
   const data = await safeJson(res);
   if (Array.isArray(data)) {
     return { items: data, total: data.length, page: 1, page_size: data.length || 20, total_pages: 1 };
@@ -162,12 +162,12 @@ export async function stopResearch() {
 }
 
 export async function fetchResearchStatus() {
-  const res = await fetch(`${BASE_URL}/research/status`);
+  const res = await fetch(`${BASE_URL}/research/status`, { cache: 'no-store' });
   return safeJson(res);
 }
 
 export async function fetchResearchLogs(limit = 60) {
-  const res = await fetch(`${BASE_URL}/research/logs?limit=${limit}`);
+  const res = await fetch(`${BASE_URL}/research/logs?limit=${limit}`, { cache: 'no-store' });
   const data = await safeJson(res);
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.items)) return data.items;
@@ -176,7 +176,7 @@ export async function fetchResearchLogs(limit = 60) {
 }
 
 export async function fetchResearchJobs() {
-  const res = await fetch(`${BASE_URL}/research/jobs`);
+  const res = await fetch(`${BASE_URL}/research/jobs`, { cache: 'no-store' });
   const data = await safeJson(res);
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.items)) return data.items;
@@ -264,7 +264,7 @@ export function getExportExcelUrl(params = {}) {
 
 // WhatsApp Automation APIs
 export async function fetchWhatsAppStats() {
-  const res = await fetch(`${BASE_URL}/whatsapp/stats`);
+  const res = await fetch(`${BASE_URL}/whatsapp/stats`, { cache: 'no-store' });
   return safeJson(res);
 }
 

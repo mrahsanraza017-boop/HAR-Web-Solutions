@@ -24,6 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 header("Content-Type: application/json; charset=UTF-8");
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Pragma: no-cache");
 
 // Helper function to mask keys
 function mask_secret(?string $k): string {
@@ -6677,11 +6679,14 @@ if ($sub_path === 'stats/dashboard' && $method === 'GET') {
     exit;
 }
 
-// --- DELETE /api/prospects/clear-all ---
-if ($sub_path === 'prospects/clear-all' && $method === 'DELETE') {
+// --- DELETE / POST /api/prospects/clear-all ---
+if ($sub_path === 'prospects/clear-all' && ($method === 'DELETE' || $method === 'POST')) {
     $db->exec("DELETE FROM verification_evidence");
     $db->exec("DELETE FROM businesses");
-    echo json_encode(["status" => "success", "message" => "All business leads deleted successfully"]);
+    try {
+        $db->exec("UPDATE research_jobs SET discovered_count = 0, verified_no_website_count = 0, social_only_count = 0, website_found_count = 0, uncertain_count = 0, duplicates_skipped_count = 0");
+    } catch (Exception $e) {}
+    echo json_encode(["status" => "success", "message" => "All business leads and dashboard counters cleared successfully"]);
     exit;
 }
 

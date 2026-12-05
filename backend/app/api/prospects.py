@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc, func, delete
+from sqlalchemy import select, and_, or_, desc, func, delete, update
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 
 from app.database import get_db
-from app.models import Business, VerificationEvidence
+from app.models import Business, VerificationEvidence, ResearchJob
 from app.schemas import BusinessResponse
 
 router = APIRouter(prefix="/prospects", tags=["Prospects"])
@@ -76,9 +76,19 @@ async def list_prospects(
 
 @router.delete("/clear-all")
 async def clear_all_prospects(db: AsyncSession = Depends(get_db)):
-    """Delete all leads and associated evidence from database."""
+    """Delete all leads, associated evidence, and reset job counters so dashboard shows 0."""
     await db.execute(delete(VerificationEvidence))
     await db.execute(delete(Business))
+    await db.execute(
+        update(ResearchJob).values(
+            discovered_count=0,
+            verified_no_website_count=0,
+            social_only_count=0,
+            website_found_count=0,
+            uncertain_count=0,
+            duplicates_skipped_count=0,
+        )
+    )
     await db.commit()
     return {"status": "success", "message": "All business leads deleted successfully"}
 
