@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Settings as SettingsIcon, Key, Shield, Clock, Check, Save, MessageSquare, Bot, Zap, Sparkles, RefreshCw, User, Calendar, Video, Briefcase, Globe, Eye, EyeOff, ExternalLink, Copy, Mail, Send, Database } from 'lucide-react';
-import { fetchSettings, updateSettings, testGroqKey, fetchGroqModels, testWhatsAppAgentKey, testSmtpConnection, testSupabaseConnection } from '../api';
+import { fetchSettings, updateSettings, testGroqKey, fetchGroqModels, testWhatsAppAgentKey, testSmtpConnection, testSupabaseConnection, testGoogleMapsKey } from '../api';
 
 export default function SettingsPage() {
   const [current, setCurrent] = useState(null);
@@ -9,6 +9,8 @@ export default function SettingsPage() {
   const [geminiKey, setGeminiKey] = useState('');
   const [strictness, setStrictness] = useState('strict');
   const [delay, setDelay] = useState(1.0);
+  const [testingGoogleMaps, setTestingGoogleMaps] = useState(false);
+  const [googleMapsTestResult, setGoogleMapsTestResult] = useState(null);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -300,24 +302,63 @@ export default function SettingsPage() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-300">
-                  Google Maps / Places API Key
+                  Google Maps / Places API Key (Places API New &amp; Legacy Supported)
                 </label>
                 {current?.google_maps_api_key_configured ? (
                   <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded font-mono">
-                    Configured ({current.google_maps_api_key_masked})
+                    Configured ({current.google_maps_api_key_masked}) + Free OSM Fallback
                   </span>
                 ) : (
-                  <span className="text-[10px] text-slate-500">Not set (using Open Places fallback)</span>
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">
+                    Free OSM Nominatim + Photon Active
+                  </span>
                 )}
               </div>
-              <input
-                type="password"
-                value={googleKey}
-                onChange={(e) => setGoogleKey(e.target.value)}
-                placeholder={current?.google_maps_api_key_configured ? current.google_maps_api_key_masked : "AIzaSy..."}
-                autoComplete="new-password"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
-              />
+              <div className="flex gap-2.5">
+                <input
+                  type="password"
+                  value={googleKey}
+                  onChange={(e) => setGoogleKey(e.target.value)}
+                  placeholder={current?.google_maps_api_key_configured ? current.google_maps_api_key_masked : "AIzaSy... (Optional — Free OSM routes active even without key)"}
+                  autoComplete="new-password"
+                  className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={testingGoogleMaps}
+                  onClick={async () => {
+                    setTestingGoogleMaps(true);
+                    setGoogleMapsTestResult(null);
+                    try {
+                      const res = await testGoogleMapsKey({
+                        google_maps_api_key: googleKey.trim() || undefined
+                      });
+                      setGoogleMapsTestResult(res);
+                    } catch (err) {
+                      setGoogleMapsTestResult({ success: false, message: err.message });
+                    } finally {
+                      setTestingGoogleMaps(false);
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-200 text-xs font-semibold border border-slate-700 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                >
+                  <Zap className={`w-3.5 h-3.5 text-emerald-400 ${testingGoogleMaps ? 'animate-spin' : ''}`} />
+                  {testingGoogleMaps ? 'Testing...' : 'Test Places Key'}
+                </button>
+              </div>
+              {googleMapsTestResult && (
+                <div className={`mt-2 p-3 rounded-xl text-xs flex items-center gap-2 border ${
+                  googleMapsTestResult.success
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                }`}>
+                  {googleMapsTestResult.success ? <Check className="w-4 h-4 text-emerald-400 shrink-0" /> : <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />}
+                  <span>{googleMapsTestResult.message}</span>
+                </div>
+              )}
+              <p className="text-[10px] text-slate-500 mt-1">
+                Supports Google Places API (New) and Legacy Places API. When no key is supplied or quota is reached, free zero-key OpenStreetMap Nominatim Bounded + Photon discovery routes run automatically.
+              </p>
             </div>
 
             {/* Gemini API Key */}

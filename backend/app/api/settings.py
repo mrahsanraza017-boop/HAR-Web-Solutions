@@ -494,6 +494,66 @@ async def get_groq_models_endpoint(payload: SettingsUpdate, db: AsyncSession = D
     }
 
 
+@router.post("/test-google-maps")
+async def test_google_maps_endpoint(payload: SettingsUpdate, db: AsyncSession = Depends(get_db)):
+    """Test Google Maps / Places API key against Places API (New) and Legacy Places API."""
+    await load_settings_from_db(db)
+    test_key = (payload.google_maps_api_key or settings.GOOGLE_MAPS_API_KEY or "").strip()
+    if not test_key:
+        return {
+            "success": True,
+            "provider": "free_osm",
+            "message": "No Google Maps key set — Free OpenStreetMap Nominatim + Photon routes are active (0 API cost).",
+        }
+
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r_new = await client.post(
+                "https://places.googleapis.com/v1/places:searchText",
+                headers={
+                    "X-Goog-Api-Key": test_key,
+                    "X-Goog-FieldMask": "places.id,places.displayName",
+                    "Content-Type": "application/json",
+                },
+                json={"textQuery": "roofing company in Austin TX", "maxResultCount": 1},
+            )
+            if r_new.status_code == 200 and r_new.json().get("places"):
+                return {
+                    "success": True,
+                    "provider": "google_places_new",
+                    "message": "Google Places API (New) verified and active! Free OSM Nominatim + Photon fallback also enabled.",
+                }
+
+            r_leg = await client.get(
+                "https://maps.googleapis.com/maps/api/place/textsearch/json",
+                params={"query": "roofing Austin", "key": test_key},
+            )
+            if r_leg.status_code == 200 and r_leg.json().get("status") == "OK":
+                return {
+                    "success": True,
+                    "provider": "google_places_legacy",
+                    "message": "Google Places API (Legacy) verified and active! Free OSM Nominatim + Photon fallback also enabled.",
+                }
+
+            err_msg = (
+                (r_new.json().get("error") or {}).get("message")
+                if r_new.headers.get("content-type", "").startswith("application/json")
+                else None
+            ) or (r_leg.json().get("error_message") if r_leg.status_code == 200 else None) or "Google Places key rejected or quota exceeded"
+            return {
+                "success": False,
+                "provider": "free_osm_fallback",
+                "message": f"Google Places notice: {err_msg}. Free OpenStreetMap Nominatim + Photon fallback will be used automatically.",
+            }
+    except Exception as e:
+        return {
+            "success": False,
+            "provider": "free_osm_fallback",
+            "message": f"Connection error: {e}. Free OpenStreetMap Nominatim + Photon fallback will be used automatically.",
+        }
+
+
 @router.post("/test-smtp")
 async def test_smtp_endpoint(payload: SettingsUpdate, db: AsyncSession = Depends(get_db)):
     """Test SMTP mail server by attempting to send a test verification email"""

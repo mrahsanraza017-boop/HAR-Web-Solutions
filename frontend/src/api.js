@@ -319,6 +319,15 @@ export async function startWhatsAppCampaign(payload = {}) {
   return safeJson(res);
 }
 
+export async function testGoogleMapsKey(payload = {}) {
+  const res = await fetch(`${BASE_URL}/settings/test-google-maps`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return await safeJson(res);
+}
+
 // Groq AI Chatbot APIs
 export async function testGroqKey(payload = {}) {
   try {
