@@ -5875,6 +5875,21 @@ function lead_generate_domain_candidates(string $name, string $city, string $cc)
     $words = $tokens['all'];
     if (empty($words)) return [];
 
+    $stem_map = [
+        'plumbers' => ['plumber', 'plumbing'],
+        'plumbing' => ['plumber'],
+        'roofers' => ['roofer', 'roofing'],
+        'roofing' => ['roofer'],
+        'cleaners' => ['cleaner', 'cleaning'],
+        'cleaning' => ['cleaner'],
+        'builders' => ['builder', 'building'],
+        'contractors' => ['contractor', 'contracting'],
+        'painters' => ['painter', 'painting'],
+        'landscapers' => ['landscaper', 'landscaping'],
+        'mechanics' => ['mechanic', 'auto'],
+        'dentists' => ['dentist', 'dental'],
+    ];
+
     $slugs = [];
     $slugs[] = implode('', $words);
     $slugs[] = implode('-', $words);
@@ -5889,26 +5904,45 @@ function lead_generate_domain_candidates(string $name, string $city, string $cc)
         $slugs[] = $words[0] . $words[2];
         $slugs[] = $words[0] . '-' . $words[2];
     }
+    // Single/stem variants (e.g. "Tyloz" -> "tyloz", "East London Plumbers" -> "eastlondonplumbing")
+    foreach ($words as $idx => $w) {
+        if (isset($stem_map[$w])) {
+            foreach ($stem_map[$w] as $alt) {
+                $alt_words = $words;
+                $alt_words[$idx] = $alt;
+                $slugs[] = implode('', $alt_words);
+                if (count($alt_words) >= 3) {
+                    $slugs[] = $alt_words[0] . $alt_words[1] . $alt;
+                }
+                if ($idx > 0) {
+                    $slugs[] = $words[0] . $alt;
+                }
+            }
+        }
+    }
     $clean_city = preg_replace('/[^a-z0-9]/', '', strtolower($city));
     if (!empty($tokens['brand'][0]) && strlen($clean_city) >= 3 && strlen($tokens['brand'][0]) >= 4) {
         $slugs[] = $tokens['brand'][0] . $clean_city;
     }
 
-    $slugs = array_values(array_unique(array_filter($slugs, fn($sl) => strlen($sl) >= 6 && strlen($sl) <= 45)));
-    $tlds = ['com', 'net', 'org'];
+    // Allow 1-word distinctive brands >= 4 chars (e.g. "tyloz") while ignoring tiny noise
+    $min_len = count($words) === 1 ? 4 : 6;
+    $slugs = array_values(array_unique(array_filter($slugs, fn($sl) => strlen($sl) >= $min_len && strlen($sl) <= 45)));
+    $tlds = ['com', 'net', 'org', 'co'];
     $cc_u = strtoupper($cc);
-    if ($cc_u === 'UK') $tlds[] = 'co.uk';
-    elseif ($cc_u === 'AU') $tlds[] = 'com.au';
+    if ($cc_u === 'UK') array_splice($tlds, 1, 0, ['co.uk']);
+    elseif ($cc_u === 'AU') array_splice($tlds, 1, 0, ['com.au']);
     elseif ($cc_u === 'DE') array_unshift($tlds, 'de');
     elseif ($cc_u === 'UAE') array_unshift($tlds, 'ae');
 
     $domains = [];
-    foreach (array_slice($slugs, 0, 8) as $sl) {
-        foreach ($tlds as $tld) {
+    foreach (array_slice($slugs, 0, 5) as $sl) {
+        foreach (array_slice($tlds, 0, 4) as $tld) {
             $domains[] = [
                 'domain' => $sl . '.' . $tld,
                 'slug' => $sl
             ];
+            if (count($domains) >= 12) break 2;
         }
     }
     return $domains;
@@ -5927,105 +5961,199 @@ function lead_is_parked_html(string $lower_html): bool {
     return false;
 }
 
-function lead_probe_business_domains(string $name, string $city, string $cc, ?string $phone): ?string {
-    if (!function_exists('curl_multi_init')) return null;
-    $cands = lead_generate_domain_candidates($name, $city, $cc);
-    if (empty($cands)) return null;
+function lead_clearbit_matches_business(string $bname, string $city, string $cat_name, string $cb_name, string $cb_domain): bool {
+    $host = lead_extract_host($cb_domain);
+    if ($host === '' || lead_is_social_url($host) || lead_is_directory_url($host)) return false;
 
+    $tokens = lead_business_tokens($bname, $city);
+    $brand = $tokens['brand'];
+    $all_words = $tokens['all'];
+    if (empty($all_words)) return false;
+
+    $cb_clean = strtolower($cb_name . ' ' . $host);
+    $cat_words = array_values(array_filter(preg_split('/\s+/', preg_replace('/[^a-z0-9\s]/', ' ', strtolower($cat_name))), fn($w) => strlen($w) >= 4));
+
+    $all_hits = 0;
+    foreach ($all_words as $aw) {
+        if (strlen($aw) >= 4 && strpos($cb_clean, $aw) !== false) $all_hits++;
+    }
+    $brand_hits = 0;
+    foreach ($brand as $bw) {
+        if (strlen($bw) >= 4 && strpos($cb_clean, $bw) !== false) $brand_hits++;
+    }
+    $niche_or_city_hit = (strpos($cb_clean, strtolower($city)) !== false);
+    if (!$niche_or_city_hit) {
+        foreach ($cat_words as $cw) {
+            $stem = substr($cw, 0, min(5, strlen($cw)));
+            if (strlen($stem) >= 4 && strpos($cb_clean, $stem) !== false) {
+                $niche_or_city_hit = true;
+                break;
+            }
+        }
+    }
+
+    // Require strong multi-word overlap OR unique brand + niche/city match
+    if (count($all_words) >= 2 && $all_hits >= 2 && ($brand_hits >= 1 || $niche_or_city_hit)) return true;
+    if (count($brand) === 1 && strlen($brand[0]) >= 5 && $brand_hits === 1 && $niche_or_city_hit) return true;
+    return false;
+}
+
+/**
+ * Single-wave concurrent curl_multi check across Clearbit + top domain slugs + Yahoo Search
+ * Runs in ~1.5-2.5s total with zero sequential checkdnsrr() blocking or dead DDG waits.
+ */
+function lead_parallel_verify_signals(PDO $db, string $name, string $city, string $cc, string $cat_name, ?string $phone): array {
+    if (!function_exists('curl_multi_init')) return [null, false, []];
+
+    $cands = lead_generate_domain_candidates($name, $city, $cc);
     $tokens = lead_business_tokens($name, $city);
     $brand_words = !empty($tokens['brand']) ? $tokens['brand'] : $tokens['all'];
+    $has_distinct_brand = !empty($tokens['brand']);
     $phone_digits = substr(preg_replace('/\D/', '', (string)$phone), -7);
     $city_l = strtolower(trim($city));
 
-    // Step 1: Fast DNS pre-filter (cap at 16 DNS queries and 5 resolving URLs)
-    $resolving = [];
-    $dns_checks = 0;
-    foreach ($cands as $c) {
-        if ($dns_checks >= 16 || count($resolving) >= 5) break;
-        $dns_checks++;
-        if (@checkdnsrr($c['domain'], 'A') || @checkdnsrr($c['domain'], 'AAAA')) {
-            $resolving[] = $c;
-        }
-    }
-    if (empty($resolving)) return null;
-
-    // Step 2: Parallel curl_multi HTTP/HTTPS verification
     $mh = curl_multi_init();
     $handles = [];
     $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-    foreach ($resolving as $idx => $c) {
+
+    // 1. Domain candidates (HTTPS parallel without slow sequential checkdnsrr)
+    foreach ($cands as $idx => $c) {
         $ch = curl_init('https://' . $c['domain']);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS => 4,
-            CURLOPT_TIMEOUT => 4,
-            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_CONNECTTIMEOUT_MS => 1300,
+            CURLOPT_TIMEOUT_MS => 2400,
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
             CURLOPT_USERAGENT => $ua,
-            CURLOPT_RANGE => '0-65535'
+            CURLOPT_RANGE => '0-49151'
         ]);
         curl_multi_add_handle($mh, $ch);
-        $handles[$idx] = ['ch' => $ch, 'meta' => $c];
+        $handles[] = ['kind' => 'domain', 'ch' => $ch, 'meta' => $c];
     }
 
+    // 2. Clearbit company autocomplete JSON API (instant ~150ms company->domain lookup)
+    $cb_q = trim(preg_replace('/\b(llc|inc|ltd|gmbh|co|corp|company)\b/i', '', $name));
+    $ch_cb = curl_init('https://autocomplete.clearbit.com/v1/companies/suggest?query=' . rawurlencode($cb_q));
+    curl_setopt_array($ch_cb, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT_MS => 1200,
+        CURLOPT_TIMEOUT_MS => 2000,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_HTTPHEADER => ["User-Agent: $ua", "Accept: application/json"]
+    ]);
+    curl_multi_add_handle($mh, $ch_cb);
+    $handles[] = ['kind' => 'clearbit', 'ch' => $ch_cb, 'meta' => null];
+
+    // 3. Yahoo Search (runs concurrently in same wave -> 0s extra latency!)
+    $ch_yh = curl_init("https://search.yahoo.com/search?p=" . rawurlencode(trim("$name $city")));
+    curl_setopt_array($ch_yh, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_CONNECTTIMEOUT_MS => 1500,
+        CURLOPT_TIMEOUT_MS => 2500,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_HTTPHEADER => ["User-Agent: $ua", "Accept: text/html,application/xhtml+xml", "Accept-Language: en-US,en;q=0.9"]
+    ]);
+    curl_multi_add_handle($mh, $ch_yh);
+    $handles[] = ['kind' => 'yahoo', 'ch' => $ch_yh, 'meta' => null];
+
     $running = null;
+    $wave_start = microtime(true);
     do {
         $mrc = curl_multi_exec($mh, $running);
+        if (microtime(true) - $wave_start > 3.2) {
+            break;
+        }
         if ($running > 0) {
-            curl_multi_select($mh, 0.2);
+            curl_multi_select($mh, 0.15);
         }
     } while ($running > 0 && $mrc === CURLM_OK);
 
     $found_url = null;
+    $search_ok = false;
+    $search_urls = [];
+
     foreach ($handles as $h) {
         $ch = $h['ch'];
-        $meta = $h['meta'];
+        $kind = $h['kind'];
         $body = (string)curl_multi_getcontent($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $eff = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
         curl_multi_remove_handle($mh, $ch);
         curl_close($ch);
 
-        if ($found_url !== null || $code <= 0) continue;
-        $lower = strtolower(substr($body, 0, 65000));
-        if (lead_is_parked_html($lower)) continue;
-
-        $eff_host = lead_extract_host($eff ?: ('https://' . $meta['domain']));
-        if (lead_is_social_url($eff_host) || lead_is_directory_url($eff_host)) continue;
-
-        if ($code >= 200 && $code < 400) {
-            $body_digits = preg_replace('/\D/', '', $lower);
-            $phone_hit = (strlen($phone_digits) === 7 && strpos($body_digits, $phone_digits) !== false);
-
-            $brand_hits = 0;
-            foreach ($brand_words as $bw) {
-                if (strlen($bw) >= 4 && strpos($lower, $bw) !== false) $brand_hits++;
+        if ($kind === 'clearbit' && $code === 200 && $body !== '') {
+            $cb_items = json_decode($body, true);
+            if (is_array($cb_items)) {
+                $search_ok = true;
+                foreach ($cb_items as $ci) {
+                    $c_name = (string)($ci['name'] ?? '');
+                    $c_dom = (string)($ci['domain'] ?? '');
+                    if ($found_url === null && lead_clearbit_matches_business($name, $city, $cat_name, $c_name, $c_dom)) {
+                        $found_url = 'https://' . ltrim($c_dom, '/');
+                    }
+                }
             }
-            $word_hits = 0;
-            foreach ($tokens['all'] as $aw) {
-                if (strlen($aw) >= 4 && strpos($lower, $aw) !== false) $word_hits++;
+        } elseif ($kind === 'yahoo' && $code === 200 && strlen($body) > 5000) {
+            if (preg_match_all('/<a[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/is', $body, $matches, PREG_SET_ORDER)) {
+                $yh_hits = 0;
+                foreach ($matches as $m) {
+                    $href = html_entity_decode($m[1], ENT_QUOTES);
+                    if (preg_match('/\/RU=([^\/]+)\//', $href, $rm)) {
+                        $real = urldecode($rm[1]);
+                        if (stripos($real, 'http') === 0 && stripos($real, 'yahoo.com') === false) {
+                            $title = trim(strip_tags($m[2]));
+                            if ($title !== '') {
+                                $search_urls[] = ["url" => $real, "title" => $title, "snippet" => ""];
+                                $yh_hits++;
+                            }
+                        }
+                    }
+                    if ($yh_hits >= 10) break;
+                }
+                if ($yh_hits > 0) $search_ok = true;
             }
-            $city_hit = ($city_l !== '' && strlen($city_l) >= 3 && strpos($lower, $city_l) !== false);
+        } elseif ($kind === 'domain' && $found_url === null && $code > 0) {
+            $meta = $h['meta'];
+            $lower = strtolower(substr($body, 0, 48000));
+            if (lead_is_parked_html($lower)) continue;
+            $eff_host = lead_extract_host($eff ?: ('https://' . $meta['domain']));
+            if (lead_is_social_url($eff_host) || lead_is_directory_url($eff_host)) continue;
 
-            if ($phone_hit || ($brand_hits >= 1 && $city_hit) || ($brand_hits >= 1 && $word_hits >= 2)) {
-                $found_url = $eff ?: ('https://' . $meta['domain']);
-            }
-        } elseif ($code === 403 || $code === 503) {
-            // Active WAF-protected domain (e.g. Cloudflare/GoDaddy 403) matching 2+ business words on long exact slug
-            $slug_alpha = preg_replace('/[^a-z0-9]/', '', $meta['slug']);
-            $words_in_slug = 0;
-            foreach ($tokens['all'] as $aw) {
-                if (strlen($aw) >= 4 && strpos($slug_alpha, $aw) !== false) $words_in_slug++;
-            }
-            if ($words_in_slug >= 2 && strlen($slug_alpha) >= 11 && !empty($tokens['brand'])) {
-                $found_url = $eff ?: ('https://' . $meta['domain']);
+            if ($code >= 200 && $code < 400) {
+                $body_digits = preg_replace('/\D/', '', $lower);
+                $phone_hit = (strlen($phone_digits) === 7 && strpos($body_digits, $phone_digits) !== false);
+
+                $brand_hits = 0;
+                foreach ($brand_words as $bw) {
+                    if (strlen($bw) >= 4 && strpos($lower, $bw) !== false) $brand_hits++;
+                }
+                $word_hits = 0;
+                foreach ($tokens['all'] as $aw) {
+                    if (strlen($aw) >= 4 && strpos($lower, $aw) !== false) $word_hits++;
+                }
+                $city_hit = ($city_l !== '' && strlen($city_l) >= 3 && strpos($lower, $city_l) !== false);
+
+                if ($phone_hit || ($has_distinct_brand && $brand_hits >= 1 && ($city_hit || $word_hits >= 2))) {
+                    $found_url = $eff ?: ('https://' . $meta['domain']);
+                }
+            } elseif ($code === 403 || $code === 503) {
+                $slug_alpha = preg_replace('/[^a-z0-9]/', '', $meta['slug']);
+                $words_in_slug = 0;
+                foreach ($tokens['all'] as $aw) {
+                    if (strlen($aw) >= 4 && strpos($slug_alpha, $aw) !== false) $words_in_slug++;
+                }
+                if ($words_in_slug >= 2 && strlen($slug_alpha) >= 11 && $has_distinct_brand) {
+                    $found_url = $eff ?: ('https://' . $meta['domain']);
+                }
             }
         }
     }
     curl_multi_close($mh);
-    return $found_url;
+    return [$found_url, $search_ok, $search_urls];
 }
 
 function lead_resolve_redirect_url(string $url): array {
@@ -6192,7 +6320,7 @@ function lead_search_result_matches_business(string $bname, string $city, string
     return false;
 }
 
-function lead_verify_candidate_website(PDO $db, array &$p, string $city, string $cc, string $country_name, string $strictness): array {
+function lead_verify_candidate_website(PDO $db, array &$p, string $city, string $cc, string $country_name, string $strictness, string $cat_name = ''): array {
     $bname = trim((string)($p['name'] ?? ''));
     $raw_web = trim((string)($p['website'] ?? ''));
     $phone = $p['phone'] ?? null;
@@ -6245,7 +6373,7 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
                 CURLOPT_POST => true,
                 CURLOPT_POSTFIELDS => json_encode(["textQuery" => $q_lookup, "maxResultCount" => 2]),
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 5,
+                CURLOPT_TIMEOUT => 4,
                 CURLOPT_HTTPHEADER => [
                     "X-Goog-Api-Key: " . $gmaps_key,
                     "X-Goog-FieldMask: places.id,places.displayName,places.websiteUri,places.googleMapsUri",
@@ -6277,14 +6405,12 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
-    // 3. Direct parallel DNS + HTTP domain-slug check (catches businesses missing websiteUri on Google Maps)
-    $probed_site = lead_probe_business_domains($bname, $city, $cc, $phone);
-    if ($probed_site !== null) {
-        return ['WEBSITE_FOUND', $probed_site, $fb, $ig, $li, "Verified active official website via domain resolution: $probed_site", 'CONFIRMED_ACTIVE_WEBSITE'];
+    // 3. Single-wave parallel DNS/HTTP domain probe + Clearbit company lookup + Yahoo Search (~2.5s total)
+    [$parallel_site, $search_ok, $search_urls] = lead_parallel_verify_signals($db, $bname, $city, $cc, $cat_name, $phone);
+    if ($parallel_site !== null) {
+        return ['WEBSITE_FOUND', $parallel_site, $fb, $ig, $li, "Verified active official website via parallel domain & Clearbit check: $parallel_site", 'CONFIRMED_ACTIVE_WEBSITE'];
     }
 
-    // 4. Independent web search verification (Gemini Grounding / Yahoo / DuckDuckGo Lite)
-    [$search_ok, $search_urls] = lead_web_search_urls($db, $bname, $city, $country_name, $phone);
     foreach ($search_urls as $sr) {
         $su = $sr['url'];
         $sh = lead_extract_host($su);
@@ -6299,6 +6425,49 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
+    // 4. Optional Gemini Google Search Grounding (if configured)
+    $gemini_key = trim((string)get_sys_config($db, 'gemini_api_key', ''));
+    if ($gemini_key !== '' && function_exists('curl_init')) {
+        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" . rawurlencode($gemini_key));
+        $prompt = "Find the official website URL (if one exists) for \"$bname\" in $city, $country_name" . ($phone ? " (phone $phone)" : "") . ". Reply concisely with the official URL or 'NONE'.";
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode([
+                "contents" => [["parts" => [["text" => $prompt]]]],
+                "tools" => [["google_search" => new stdClass()]],
+                "generationConfig" => ["temperature" => 0.0, "maxOutputTokens" => 128]
+            ]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 4,
+            CURLOPT_HTTPHEADER => ["Content-Type: application/json"]
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && $resp) {
+            $j = json_decode($resp, true);
+            $chunks = $j['candidates'][0]['groundingMetadata']['groundingChunks'] ?? [];
+            $gtext = (string)($j['candidates'][0]['content']['parts'][0]['text'] ?? '');
+            if (!empty($chunks) || $gtext !== '') $search_ok = true;
+            foreach ($chunks as $ck) {
+                $wt = trim((string)($ck['web']['title'] ?? ''));
+                $wu = trim((string)($ck['web']['uri'] ?? ''));
+                $cand_u = ($wt !== '' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $wt)) ? ("https://" . $wt) : ((strpos($wu, 'vertexaisearch.cloud.google.com') === false) ? $wu : '');
+                if ($cand_u !== '' && lead_search_result_matches_business($bname, $city, $cand_u, $wt, $gtext)) {
+                    return ['WEBSITE_FOUND', $cand_u, $fb, $ig, $li, "Google Search grounding confirmed official website: $cand_u", 'CONFIRMED_ACTIVE_WEBSITE'];
+                }
+            }
+            if (preg_match_all('/https?:\/\/[^\s"\'<>)\]]+/i', $gtext, $um)) {
+                foreach ($um[0] as $u) {
+                    $u = rtrim($u, '.,;:');
+                    if (lead_search_result_matches_business($bname, $city, $u, $gtext, $gtext)) {
+                        return ['WEBSITE_FOUND', $u, $fb, $ig, $li, "Google Search grounding confirmed official website: $u", 'CONFIRMED_ACTIVE_WEBSITE'];
+                    }
+                }
+            }
+        }
+    }
+
     // 5. Strict verification guard for OSM candidates when search verification was unavailable
     if (($p['source'] ?? '') === 'osm' && $strictness === 'strict' && !$search_ok && $raw_web === '') {
         return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks website tag and search confirmation could not verify absence.", 'UNCERTAIN'];
@@ -6308,7 +6477,7 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         $soc_ref = $fb ?: ($ig ?: ($li ?: $raw_web));
         return ['SOCIAL_MEDIA_ONLY', null, $fb, $ig, $li, "Verified via Maps & web checks: operates via social profile ($soc_ref) with no official website.", 'CONFIRMED_SOCIAL'];
     }
-    return ['NO_WEBSITE', null, null, null, null, "Verified across Google Maps, DNS/HTTP domain probes, and web search: no official website found for $bname in $city.", 'CONFIRMED_ABSENT'];
+    return ['NO_WEBSITE', null, null, null, null, "Verified across Google Maps, domain probes, Clearbit, and web search: no official website found for $bname in $city.", 'CONFIRMED_ABSENT'];
 }
 
 function lead_calculate_score(string $website_status, string $operating_status, ?string $phone, ?string $email, bool $has_social, float $rating, int $review_count, string $category_id): array {
@@ -6769,7 +6938,6 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
     if (empty($pairs)) return;
 
     [$cc, $city, $cat_id] = $pairs[$cursor % count($pairs)];
-    set_sys_config($db, 'research_cursor_' . $job_id, (string)($cursor + 1));
 
     $c_meta = $countries_meta[$cc];
     $n_meta = $niches_meta[$cat_id];
@@ -6778,73 +6946,82 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
     $keyword = $keywords[$cursor % count($keywords)] ?? ($keywords[0] ?? $n_meta['name']);
     $query_str = "$keyword in $city, {$c_meta['name']}";
 
+    $page_state_key = 'research_page_' . $job_id;
+    $page_token = trim((string)get_sys_config($db, $page_state_key, ''));
+
     $db->prepare("UPDATE research_jobs SET current_country = :cc, current_city = :city, current_category = :cat, current_activity = :act WHERE id = :id")
-       ->execute([':cc' => $cc, ':city' => $city, ':cat' => $n_meta['name'], ':act' => "Scanning $query_str (filtering for NO WEBSITE leads)", ':id' => $job_id]);
-    lead_add_log($db, $job_id, 'INFO', "Searching Google Maps for businesses WITHOUT websites: '$query_str'...");
+       ->execute([':cc' => $cc, ':city' => $city, ':cat' => $n_meta['name'], ':act' => "Scanning $query_str" . ($page_token !== '' ? ' (page 2+)' : ''), ':id' => $job_id]);
+    lead_add_log($db, $job_id, 'INFO', "Scanning Google Maps for no-website businesses: '$query_str'" . ($page_token !== '' ? ' [next page]' : '') . '...');
 
     $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
     $raw_places = [];
     $used_google_places = false;
+    $next_page_token = '';
 
-    // 1A. Primary: Google Places API (New v1) with pagination (up to 3 pages / 60 places)
-    // Smaller local businesses without websites often appear on pages 2-3 rather than top 10.
+    // 1A. Primary: Google Places API (New v1) — 1 page (20 places) per fast tick, continuing nextPageToken cleanly
     if ($gmaps_key !== '' && function_exists('curl_init')) {
-        $page_token = null;
-        for ($page_idx = 0; $page_idx < 3; $page_idx++) {
-            $req_payload = [
-                "textQuery" => $query_str,
-                "maxResultCount" => 20
-            ];
-            if ($page_token) {
-                $req_payload["pageToken"] = $page_token;
-            }
-            $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($req_payload),
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 8,
-                CURLOPT_HTTPHEADER => [
-                    "X-Goog-Api-Key: " . $gmaps_key,
-                    "X-Goog-FieldMask: places.id,places.displayName,places.formattedAddress,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus,nextPageToken",
-                    "Content-Type: application/json"
-                ]
-            ]);
-            $resp = curl_exec($ch);
-            $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-            $data = $resp ? json_decode($resp, true) : null;
+        $req_payload = [
+            "textQuery" => $query_str,
+            "maxResultCount" => 20
+        ];
+        if ($page_token !== '') {
+            $req_payload["pageToken"] = $page_token;
+        }
+        $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($req_payload),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_HTTPHEADER => [
+                "X-Goog-Api-Key: " . $gmaps_key,
+                "X-Goog-FieldMask: places.id,places.displayName,places.formattedAddress,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.googleMapsUri,places.location,places.businessStatus,nextPageToken",
+                "Content-Type: application/json"
+            ]
+        ]);
+        $resp = curl_exec($ch);
+        $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $data = $resp ? json_decode($resp, true) : null;
 
-            if ($http_code === 200 && !empty($data['places']) && is_array($data['places'])) {
-                $used_google_places = true;
-                foreach ($data['places'] as $pl) {
-                    $pid = $pl['id'] ?? null;
-                    $bname = $pl['displayName']['text'] ?? '';
-                    if ($bname === '') continue;
-                    $raw_places[] = [
-                        "place_id" => $pid,
-                        "name" => $bname,
-                        "address" => $pl['formattedAddress'] ?? "$city, {$c_meta['name']}",
-                        "latitude" => $pl['location']['latitude'] ?? null,
-                        "longitude" => $pl['location']['longitude'] ?? null,
-                        "phone" => $pl['internationalPhoneNumber'] ?? ($pl['nationalPhoneNumber'] ?? null),
-                        "website" => $pl['websiteUri'] ?? null,
-                        "maps_url" => lead_clean_google_maps_url($pl['googleMapsUri'] ?? null, $pid),
-                        "rating" => (float)($pl['rating'] ?? 0.0),
-                        "review_count" => (int)($pl['userRatingCount'] ?? 0),
-                        "operating_status" => ($pl['businessStatus'] ?? 'OPERATIONAL') === 'CLOSED_PERMANENTLY' ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL',
-                        "source" => "google_places"
-                    ];
-                }
-                $page_token = $data['nextPageToken'] ?? null;
-                if (!$page_token) break;
-            } else {
-                break;
+        if ($http_code === 200 && !empty($data['places']) && is_array($data['places'])) {
+            $used_google_places = true;
+            foreach ($data['places'] as $pl) {
+                $pid = $pl['id'] ?? null;
+                $bname = $pl['displayName']['text'] ?? '';
+                if ($bname === '') continue;
+                $raw_places[] = [
+                    "place_id" => $pid,
+                    "name" => $bname,
+                    "address" => $pl['formattedAddress'] ?? "$city, {$c_meta['name']}",
+                    "latitude" => $pl['location']['latitude'] ?? null,
+                    "longitude" => $pl['location']['longitude'] ?? null,
+                    "phone" => $pl['internationalPhoneNumber'] ?? ($pl['nationalPhoneNumber'] ?? null),
+                    "website" => $pl['websiteUri'] ?? null,
+                    "maps_url" => lead_clean_google_maps_url($pl['googleMapsUri'] ?? null, $pid),
+                    "rating" => (float)($pl['rating'] ?? 0.0),
+                    "review_count" => (int)($pl['userRatingCount'] ?? 0),
+                    "operating_status" => ($pl['businessStatus'] ?? 'OPERATIONAL') === 'CLOSED_PERMANENTLY' ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL',
+                    "source" => "google_places"
+                ];
             }
+            $next_page_token = trim((string)($data['nextPageToken'] ?? ''));
         }
         if ($used_google_places) {
-            lead_add_log($db, $job_id, 'INFO', "Google Places (New) scanned " . count($raw_places) . " listings for '$query_str'. Filtering out businesses that already have websites...");
+            lead_add_log($db, $job_id, 'INFO', "Google Places (New) returned " . count($raw_places) . " listings for '$query_str'. Filtering website-owners...");
         }
+    }
+
+    // Advance pagination token up to 2 extra pages per query, otherwise advance cursor to next city/niche
+    $page_depth_key = 'research_pagedepth_' . $job_id;
+    $page_depth = (int)get_sys_config($db, $page_depth_key, '0');
+    if ($next_page_token !== '' && $page_depth < 2) {
+        set_sys_config($db, $page_state_key, $next_page_token);
+        set_sys_config($db, $page_depth_key, (string)($page_depth + 1));
+    } else {
+        set_sys_config($db, $page_state_key, '');
+        set_sys_config($db, $page_depth_key, '0');
+        set_sys_config($db, 'research_cursor_' . $job_id, (string)($cursor + 1));
     }
 
     // 1B. Legacy Google Places API fallback (only if New API failed/returned nothing)
@@ -6956,8 +7133,8 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         }
     }
 
-    $disc = 0; $no_web = 0; $soc_only = 0; $web_found = 0; $dups = 0; $deep_checks = 0;
-    $step_deadline = microtime(true) + 22.0;
+    $disc = 0; $no_web = 0; $soc_only = 0; $web_found = 0; $uncert = 0; $dups = 0; $deep_checks = 0;
+    $step_deadline = microtime(true) + 12.0;
     $now = date('Y-m-d H:i:s');
 
     foreach ($raw_places as $p) {
@@ -6974,23 +7151,24 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             continue;
         }
 
-        $disc++;
         $raw_web = trim((string)($p['website'] ?? ''));
 
         // Fast-path: official non-social, non-directory website listed directly on profile
         if ($raw_web !== '' && !lead_is_social_url($raw_web) && !lead_is_directory_url($raw_web) && !lead_is_shortener_or_bio_url($raw_web)) {
+            $disc++;
             $web_found++;
             continue;
         }
 
-        // Time/rate guard for deep network verification per step
-        if ($deep_checks >= 6 || microtime(true) > $step_deadline) {
+        // Time/rate guard for deep network verification per step (do not count unverified overflow in discovered_count)
+        if ($deep_checks >= 5 || microtime(true) > $step_deadline) {
             continue;
         }
         $deep_checks++;
+        $disc++;
 
         [$w_status, $official_web, $fb, $ig, $li, $ev_finding, $ev_result] = lead_verify_candidate_website(
-            $db, $p, $city, $cc, $c_meta['name'], $strictness
+            $db, $p, $city, $cc, $c_meta['name'], $strictness, $n_meta['name']
         );
 
         if ($w_status === 'WEBSITE_FOUND') {
@@ -6999,15 +7177,11 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             continue;
         }
         if ($w_status === 'UNCERTAIN') {
+            $uncert++;
             continue;
         }
-        if ($w_status === 'NO_WEBSITE') {
-            $no_web++;
-        } elseif ($w_status === 'SOCIAL_MEDIA_ONLY') {
-            $soc_only++;
-        }
-
         if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') {
+            $uncert++;
             continue;
         }
 
@@ -7023,8 +7197,14 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $cat_id
         );
         if ($score < $min_score) {
-            $is_qual = false;
+            $uncert++;
             continue;
+        }
+
+        if ($w_status === 'NO_WEBSITE') {
+            $no_web++;
+        } elseif ($w_status === 'SOCIAL_MEDIA_ONLY') {
+            $soc_only++;
         }
 
         [$opp_summary, $opp_dossier] = lead_build_opportunity_dossier([
@@ -7071,10 +7251,10 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         }
     }
 
-    $db->prepare("UPDATE research_jobs SET discovered_count = discovered_count + :d, verified_no_website_count = verified_no_website_count + :nw, social_only_count = social_only_count + :so, website_found_count = website_found_count + :wf, duplicates_skipped_count = duplicates_skipped_count + :dp, current_activity = :act WHERE id = :id")
-       ->execute([':d' => $disc, ':nw' => $no_web, ':so' => $soc_only, ':wf' => $web_found, ':dp' => $dups, ':act' => "Completed scan in $city, $cc ($disc new, $dups duplicates)", ':id' => $job_id]);
+    $db->prepare("UPDATE research_jobs SET discovered_count = discovered_count + :d, verified_no_website_count = verified_no_website_count + :nw, social_only_count = social_only_count + :so, website_found_count = website_found_count + :wf, uncertain_count = uncertain_count + :uc, duplicates_skipped_count = duplicates_skipped_count + :dp, current_activity = :act WHERE id = :id")
+       ->execute([':d' => $disc, ':nw' => $no_web, ':so' => $soc_only, ':wf' => $web_found, ':uc' => $uncert, ':dp' => $dups, ':act' => "Scanned $city, $cc: " . ($no_web + $soc_only) . " qualified leads, $web_found websites filtered", ':id' => $job_id]);
 
-    lead_add_log($db, $job_id, 'INFO', "Cycle complete for $city, $cc ($cat_id): $disc new places ($no_web no-website, $soc_only social-only, $web_found with website), $dups duplicates skipped.");
+    lead_add_log($db, $job_id, 'INFO', "Cycle complete for $city, $cc ($cat_id): $disc checked ($no_web no-website, $soc_only social-only, $web_found website filtered, $uncert uncertain), $dups duplicates skipped.");
 }
 
 function lead_xlsx_col_letter(int $idx): string {
@@ -7154,27 +7334,29 @@ function lead_build_xlsx_bytes(array $rows): ?string {
 
 // --- GET /api/stats/dashboard ---
 if ($sub_path === 'stats/dashboard' && $method === 'GET') {
-    $verified_no_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'NO_WEBSITE'")->fetchColumn();
-    $social_only = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'SOCIAL_MEDIA_ONLY'")->fetchColumn();
+    $verified_no_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'NO_WEBSITE' AND is_qualified = 1 AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
+    $social_only = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'SOCIAL_MEDIA_ONLY' AND is_qualified = 1 AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
     $biz_with_website = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'WEBSITE_FOUND'")->fetchColumn();
     $jobs_with_website = (int)($db->query("SELECT COALESCE(SUM(website_found_count), 0) FROM research_jobs")->fetchColumn() ?: 0);
     $with_website = max($biz_with_website, $jobs_with_website);
-    $uncertain = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'UNCERTAIN'")->fetchColumn();
+    $biz_uncertain = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status = 'UNCERTAIN'")->fetchColumn();
+    $jobs_uncertain = (int)($db->query("SELECT COALESCE(SUM(uncertain_count), 0) FROM research_jobs")->fetchColumn() ?: 0);
+    $uncertain = max($biz_uncertain, $jobs_uncertain);
     $total_discovered = $verified_no_website + $social_only + $with_website + $uncertain;
 
-    $high_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1")->fetchColumn();
-    $good_prospect = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'GOOD_PROSPECT' AND is_qualified = 1")->fetchColumn();
-    $moderate = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'MODERATE_PROSPECT' AND is_qualified = 1")->fetchColumn();
+    $high_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
+    $good_prospect = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'GOOD_PROSPECT' AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
+    $moderate = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'MODERATE_PROSPECT' AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
     $low_priority = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE qualification_tier = 'LOW_PRIORITY'")->fetchColumn();
     $duplicates_skipped = (int)($db->query("SELECT COALESCE(SUM(duplicates_skipped_count), 0) FROM research_jobs")->fetchColumn() ?: 0);
 
     $countries_data = [];
     foreach (lead_countries_meta() as $code => $c_meta) {
-        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc");
+        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s1->execute([':cc' => $code]);
-        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND is_qualified = 1");
+        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s2->execute([':cc' => $code]);
-        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1");
+        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE UPPER(country_code) = :cc AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s3->execute([':cc' => $code]);
         $countries_data[$code] = [
             "name" => $c_meta['name'],
@@ -7188,11 +7370,11 @@ if ($sub_path === 'stats/dashboard' && $method === 'GET') {
 
     $niches_data = [];
     foreach (lead_niches_meta() as $n_id => $n_meta) {
-        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid");
+        $s1 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s1->execute([':cid' => $n_id]);
-        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND is_qualified = 1");
+        $s2 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s2->execute([':cid' => $n_id]);
-        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1");
+        $s3 = $db->prepare("SELECT COUNT(*) FROM businesses WHERE category_id = :cid AND qualification_tier = 'HIGH_PRIORITY' AND is_qualified = 1 AND website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND (website_url IS NULL OR TRIM(website_url) = '')");
         $s3->execute([':cid' => $n_id]);
         $niches_data[$n_id] = [
             "name" => $n_meta['name'],
@@ -7210,6 +7392,7 @@ if ($sub_path === 'stats/dashboard' && $method === 'GET') {
 
     echo json_encode([
         "total_discovered" => $total_discovered,
+        "qualified_leads" => $qualified_total,
         "verified_no_website" => $verified_no_website,
         "social_only" => $social_only,
         "with_website" => $with_website,
@@ -7314,7 +7497,17 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
         }
     }
 
-    $remaining = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')")->fetchColumn();
+    if ($removed > 0) {
+        try {
+            $latest_jid = $db->query("SELECT id FROM research_jobs ORDER BY id DESC LIMIT 1")->fetchColumn();
+            if ($latest_jid) {
+                $db->prepare("UPDATE research_jobs SET website_found_count = website_found_count + :r WHERE id = :id")
+                   ->execute([':r' => $removed, ':id' => (int)$latest_jid]);
+            }
+        } catch (Exception $e) {}
+    }
+
+    $remaining = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY') AND is_qualified = 1 AND (website_url IS NULL OR TRIM(website_url) = '')")->fetchColumn();
     echo json_encode([
         "status" => "success",
         "checked" => $checked,
@@ -7495,10 +7688,10 @@ if ($sub_path === 'research/stop' && $method === 'POST') {
 if ($sub_path === 'research/status' && $method === 'GET') {
     $job = $db->query("SELECT * FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
 
-    // Advance UNLIMITED running jobs incrementally (throttled to max 1 step every 10s with non-blocking lock)
+    // Advance UNLIMITED running jobs incrementally (throttled to max 1 step every 4s with non-blocking lock)
     if ($job && $job['status'] === 'RUNNING' && strtoupper((string)$job['mode']) === 'UNLIMITED') {
         $last_tick = (int)get_sys_config($db, 'research_last_tick_at', '0');
-        if ((time() - $last_tick) >= 10) {
+        if ((time() - $last_tick) >= 4) {
             $lock_path = rtrim(sys_get_temp_dir(), '/\\') . '/har_research_tick.lock';
             $fp = @fopen($lock_path, 'c');
             if ($fp && @flock($fp, LOCK_EX | LOCK_NB)) {
@@ -7513,6 +7706,7 @@ if ($sub_path === 'research/status' && $method === 'GET') {
                         'include_social_only' => (bool)$job['include_social_only']
                     ]);
                 } catch (Exception $e) {}
+                set_sys_config($db, 'research_last_tick_at', (string)time());
                 @flock($fp, LOCK_UN);
                 @fclose($fp);
                 $job = $db->query("SELECT * FROM research_jobs ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);

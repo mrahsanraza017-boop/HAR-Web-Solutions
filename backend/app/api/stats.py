@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
 from typing import Dict, Any
 
 from app.database import get_db
@@ -13,15 +13,13 @@ router = APIRouter(prefix="/stats", tags=["Statistics & Analytics"])
 
 @router.get("/dashboard", response_model=DashboardStats)
 async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
-    # Total counts
-    total_discovered_res = await db.execute(select(func.count(Business.id)))
-    total_discovered = total_discovered_res.scalar_one()
+    no_site_url = or_(Business.website_url.is_(None), func.trim(Business.website_url) == "")
 
-    # Status counts
-    no_web_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "NO_WEBSITE"))
+    # Status counts aligned 1-to-1 with All Prospects (qualified_only=True)
+    no_web_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "NO_WEBSITE", Business.is_qualified == True, no_site_url))
     verified_no_website = no_web_res.scalar_one()
 
-    soc_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "SOCIAL_MEDIA_ONLY"))
+    soc_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "SOCIAL_MEDIA_ONLY", Business.is_qualified == True, no_site_url))
     social_only = soc_res.scalar_one()
 
     web_found_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "WEBSITE_FOUND"))
@@ -31,17 +29,20 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     with_website = max(biz_with_website, jobs_with_website)
 
     uncert_res = await db.execute(select(func.count(Business.id)).where(Business.website_status == "UNCERTAIN"))
-    uncertain = uncert_res.scalar_one()
-    total_discovered = max(total_discovered, verified_no_website + social_only + with_website + uncertain)
+    biz_uncertain = uncert_res.scalar_one()
+    jobs_uncert_res = await db.execute(select(func.sum(ResearchJob.uncertain_count)))
+    jobs_uncertain = jobs_uncert_res.scalar_one() or 0
+    uncertain = max(biz_uncertain, jobs_uncertain)
+    total_discovered = verified_no_website + social_only + with_website + uncertain
 
     # Priority counts
-    high_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True))
+    high_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
     high_priority = high_res.scalar_one()
 
-    good_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "GOOD_PROSPECT", Business.is_qualified == True))
+    good_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "GOOD_PROSPECT", Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
     good_prospect = good_res.scalar_one()
 
-    mod_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "MODERATE_PROSPECT", Business.is_qualified == True))
+    mod_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "MODERATE_PROSPECT", Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
     moderate = mod_res.scalar_one()
 
     low_res = await db.execute(select(func.count(Business.id)).where(Business.qualification_tier == "LOW_PRIORITY"))
@@ -54,9 +55,9 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     # Countries Breakdown
     countries_data = {}
     for code, c_meta in COUNTRIES.items():
-        c_tot = await db.execute(select(func.count(Business.id)).where(Business.country_code == code))
-        c_qual = await db.execute(select(func.count(Business.id)).where(Business.country_code == code, Business.is_qualified == True))
-        c_high = await db.execute(select(func.count(Business.id)).where(Business.country_code == code, Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True))
+        c_tot = await db.execute(select(func.count(Business.id)).where(Business.country_code == code, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
+        c_qual = await db.execute(select(func.count(Business.id)).where(Business.country_code == code, Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
+        c_high = await db.execute(select(func.count(Business.id)).where(Business.country_code == code, Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
         countries_data[code] = {
             "name": c_meta["name"],
             "flag": c_meta["flag"],
@@ -70,9 +71,9 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     niches_data = {}
     for n in NICHES:
         n_id = n["id"]
-        n_tot = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id))
-        n_qual = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id, Business.is_qualified == True))
-        n_high = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id, Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True))
+        n_tot = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
+        n_qual = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id, Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
+        n_high = await db.execute(select(func.count(Business.id)).where(Business.category_id == n_id, Business.qualification_tier == "HIGH_PRIORITY", Business.is_qualified == True, Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]), no_site_url))
         niches_data[n_id] = {
             "name": n["name"],
             "website_archetype": n["website_archetype"],

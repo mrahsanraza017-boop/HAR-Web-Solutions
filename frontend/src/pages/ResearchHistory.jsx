@@ -24,6 +24,7 @@ export default function ResearchHistory() {
 
   useEffect(() => {
     loadData();
+    const poll = setInterval(loadData, 5000);
     // Connect to live SSE event stream
     const eventSource = new EventSource(`${BASE_URL}/research/events`);
     
@@ -47,6 +48,7 @@ export default function ResearchHistory() {
     });
 
     return () => {
+      clearInterval(poll);
       eventSource.close();
     };
   }, []);

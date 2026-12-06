@@ -41,6 +41,9 @@ def test_business_tokenization_and_domain_matching():
         "Aztec Contractors | Houston Roofing",
         ""
     ) is True
+    # Regression: single-word brand Clearbit matching requires brand + niche/city match
+    assert verifier._clearbit_matches_business("Tyloz", "Dubai", "Cleaning Companies", "TYLOZ CLEANING", "tylozcleaning.com") is True
+    assert verifier._clearbit_matches_business("Apex Plumbing", "Chicago", "Plumbing Companies", "Apex Software Inc", "apex.com") is False
 
 def test_clean_url():
     assert clean_url("example.com") == "https://example.com"

@@ -90,8 +90,20 @@ export default function LiveResearchBar({ agentStatus, researchStatus, onActionS
           </div>
           <div className="h-3 w-px bg-slate-700" />
           <div className="flex items-center gap-1.5 text-slate-300">
-            <span className="text-slate-500">Session Found:</span>
-            <span className="font-mono font-bold text-emerald-400">{researchStatus?.discovered_count || 0}</span>
+            <span className="text-slate-500">Qualified Leads:</span>
+            <span className="font-mono font-bold text-emerald-400">
+              {(researchStatus?.verified_no_website_count || 0) + (researchStatus?.social_only_count || 0)}
+            </span>
+          </div>
+          <div className="h-3 w-px bg-slate-700" />
+          <div className="flex items-center gap-1.5 text-slate-300">
+            <span className="text-slate-500">Scanned:</span>
+            <span className="font-mono font-semibold text-white">{researchStatus?.discovered_count || 0}</span>
+          </div>
+          <div className="h-3 w-px bg-slate-700" />
+          <div className="flex items-center gap-1.5 text-slate-300">
+            <span className="text-slate-500">Sites Filtered:</span>
+            <span className="font-mono font-semibold text-amber-400">{researchStatus?.website_found_count || 0}</span>
           </div>
         </div>
       )}

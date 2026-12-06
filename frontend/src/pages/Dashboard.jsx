@@ -18,21 +18,24 @@ import {
   Copy
 } from 'lucide-react';
 import StatCard from '../components/StatCard';
-import { fetchDashboardStats, fetchProspects, getExportCsvUrl, getExportExcelUrl } from '../api';
+import { fetchDashboardStats, fetchProspects, fetchResearchStatus, getExportCsvUrl, getExportExcelUrl } from '../api';
 
 export default function Dashboard({ onSelectProspect, onNavigateTab }) {
   const [stats, setStats] = useState(null);
+  const [researchStatus, setResearchStatus] = useState(null);
   const [recentProspects, setRecentProspects] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     try {
-      const [sData, pData] = await Promise.all([
+      const [sData, pData, rData] = await Promise.all([
         fetchDashboardStats(),
-        fetchProspects({ page: 1, page_size: 8, qualified_only: true })
+        fetchProspects({ page: 1, page_size: 8, qualified_only: true }),
+        fetchResearchStatus().catch(() => null)
       ]);
       setStats(sData && typeof sData === 'object' ? sData : null);
       setRecentProspects(Array.isArray(pData?.items) ? pData.items : []);
+      if (rData && typeof rData === 'object') setResearchStatus(rData);
     } catch (e) {
       console.error(e);
     } finally {
@@ -93,6 +96,37 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
           </button>
         </div>
       </div>
+
+      {/* Live Active Research Tracking Strip */}
+      {(stats?.is_agent_running || researchStatus?.status === 'RUNNING' || researchStatus?.status === 'PAUSED') && (
+        <div className="p-4 rounded-2xl bg-emerald-950/30 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
+            <div>
+              <div className="text-xs font-bold text-emerald-300 flex items-center gap-2">
+                Live Discovery Tracking — {researchStatus?.current_city || 'Scanning'}{researchStatus?.current_country ? `, ${researchStatus.current_country}` : ''} ({researchStatus?.current_category || 'All Niches'})
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {researchStatus?.current_activity || 'Verifying Google Maps businesses without websites...'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 text-xs font-mono">
+            <span className="text-emerald-400 font-bold">
+              {(researchStatus?.verified_no_website_count || 0) + (researchStatus?.social_only_count || 0)} no-website leads
+            </span>
+            <span className="text-slate-400">
+              {researchStatus?.website_found_count || 0} websites filtered
+            </span>
+            <button
+              onClick={() => onNavigateTab('research_history')}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-sans text-[11px] font-semibold border border-slate-700 cursor-pointer"
+            >
+              View Live Log
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Primary KPI Grid (8 Cards) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -212,7 +246,7 @@ export default function Dashboard({ onSelectProspect, onNavigateTab }) {
             onClick={() => onNavigateTab('all_prospects')}
             className="text-xs text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1"
           >
-            Explore All ({stats?.verified_no_website + stats?.social_only || 0}) <ArrowUpRight className="w-3.5 h-3.5" />
+            Explore All ({(stats?.verified_no_website || 0) + (stats?.social_only || 0)}) <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
 

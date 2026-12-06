@@ -136,7 +136,8 @@ class WebsiteVerificationEngine:
         maps_url: Optional[str] = None,
         known_phone: Optional[str] = None,
         screen_confirmed_no_web: bool = False,
-        discovery_source: str = "unknown"
+        discovery_source: str = "unknown",
+        category_name: str = ""
     ) -> Tuple[str, Optional[str], Dict[str, Optional[str]], Optional[str], List[Dict[str, Any]]]:
         """
         Executes multi-step verification pipeline.
@@ -232,8 +233,8 @@ class WebsiteVerificationEngine:
                     "verification_result": "UNCERTAIN"
                 })
 
-        # STEP 2: Direct DNS + HTTP Domain-Slug Probe (catches websites omitted from Google Maps)
-        probed_url = await self._probe_business_domains(business_name, city, country_name, known_phone)
+        # STEP 2: Concurrent Domain Probe + Clearbit Company->Domain Lookup
+        probed_url = await self._probe_business_domains(business_name, city, country_name, known_phone, category_name)
         if probed_url:
             evidence_list.append({
                 "evidence_type": "DOMAIN_PROBE_MATCH",
@@ -356,63 +357,113 @@ class WebsiteVerificationEngine:
         except Exception:
             return None, bio_urls
 
+    def _clearbit_matches_business(
+        self,
+        business_name: str,
+        city: str,
+        category_name: str,
+        cb_name: str,
+        cb_domain: str
+    ) -> bool:
+        host = _extract_host(cb_domain)
+        if not host or is_social_domain(host) or is_directory_domain(host, business_name=business_name):
+            return False
+        tokens = _tokenize_business(business_name, city)
+        brand = tokens["brand"]
+        all_words = tokens["all"]
+        if not all_words:
+            return False
+
+        cb_clean = f"{cb_name} {host}".lower()
+        cat_words = [w for w in re.sub(r"[^a-z0-9\s]", " ", (category_name or "").lower()).split() if len(w) >= 4]
+        all_hits = sum(1 for aw in all_words if len(aw) >= 4 and aw in cb_clean)
+        brand_hits = sum(1 for bw in brand if len(bw) >= 4 and bw in cb_clean)
+        niche_or_city = bool(city and city.lower() in cb_clean) or any(
+            len(cw[:5]) >= 4 and cw[:5] in cb_clean for cw in cat_words
+        )
+        if len(all_words) >= 2 and all_hits >= 2 and (brand_hits >= 1 or niche_or_city):
+            return True
+        if len(brand) == 1 and len(brand[0]) >= 5 and brand_hits == 1 and niche_or_city:
+            return True
+        return False
+
     async def _probe_business_domains(
         self,
         business_name: str,
         city: str,
         country_name: str,
-        known_phone: Optional[str]
+        known_phone: Optional[str],
+        category_name: str = ""
     ) -> Optional[str]:
         tokens = _tokenize_business(business_name, city)
         words = tokens["all"]
         if not words:
             return None
 
+        stem_map = {
+            "plumbers": ["plumber", "plumbing"],
+            "plumbing": ["plumber"],
+            "roofers": ["roofer", "roofing"],
+            "roofing": ["roofer"],
+            "cleaners": ["cleaner", "cleaning"],
+            "cleaning": ["cleaner"],
+            "builders": ["builder", "building"],
+            "contractors": ["contractor", "contracting"],
+            "painters": ["painter", "painting"],
+            "landscapers": ["landscaper", "landscaping"],
+            "mechanics": ["mechanic", "auto"],
+            "dentists": ["dentist", "dental"],
+        }
+
         slugs = ["".join(words), "-".join(words)]
         if len(words) >= 2:
             slugs.extend([words[0] + words[1], f"{words[0]}-{words[1]}", words[0] + words[-1], f"{words[0]}-{words[-1]}"])
         if len(words) >= 3:
             slugs.extend([words[0] + words[1] + words[2], words[0] + words[2], f"{words[0]}-{words[2]}"])
+        for idx, w in enumerate(words):
+            for alt in stem_map.get(w, []):
+                alt_words = list(words)
+                alt_words[idx] = alt
+                slugs.append("".join(alt_words))
+                if len(alt_words) >= 3:
+                    slugs.append(alt_words[0] + alt_words[1] + alt)
+                if idx > 0:
+                    slugs.append(words[0] + alt)
         clean_city = re.sub(r"[^a-z0-9]", "", (city or "").lower())
         if tokens["brand"] and len(clean_city) >= 3 and len(tokens["brand"][0]) >= 4:
             slugs.append(tokens["brand"][0] + clean_city)
 
+        min_len = 4 if len(words) == 1 else 6
         unique_slugs = []
         for sl in slugs:
-            if 6 <= len(sl) <= 45 and sl not in unique_slugs:
+            if min_len <= len(sl) <= 45 and sl not in unique_slugs:
                 unique_slugs.append(sl)
 
-        tlds = ["com", "net", "org"]
+        tlds = ["com", "net", "org", "co"]
         cn_l = (country_name or "").lower()
         if "kingdom" in cn_l or cn_l == "uk":
-            tlds.append("co.uk")
+            tlds.insert(1, "co.uk")
         elif "australia" in cn_l:
-            tlds.append("com.au")
+            tlds.insert(1, "com.au")
         elif "germany" in cn_l:
             tlds.insert(0, "de")
         elif "emirates" in cn_l or "uae" in cn_l:
             tlds.insert(0, "ae")
 
         candidates = []
-        for sl in unique_slugs[:8]:
-            for tld in tlds:
+        for sl in unique_slugs[:5]:
+            for tld in tlds[:4]:
                 candidates.append((f"{sl}.{tld}", sl))
-
-        loop = asyncio.get_running_loop()
-        resolving: List[Tuple[str, str]] = []
-        for dom, sl in candidates[:16]:
-            if len(resolving) >= 5:
+                if len(candidates) >= 12:
+                    break
+            if len(candidates) >= 12:
                 break
-            try:
-                await loop.run_in_executor(None, socket.gethostbyname, dom)
-                resolving.append((dom, sl))
-            except Exception:
-                continue
 
-        if not resolving:
+        if not candidates:
             return None
 
         phone_digits = re.sub(r"\D", "", known_phone or "")[-7:]
+        has_distinct_brand = bool(tokens["brand"])
         brand_words = tokens["brand"] or words
         city_l = (city or "").lower().strip()
         parked_markers = (
@@ -421,13 +472,25 @@ class WebsiteVerificationEngine:
             "parkingcrew", "bodis.com", "expired domain", "website coming soon"
         )
 
+        async def _check_clearbit(client: httpx.AsyncClient) -> Optional[str]:
+            try:
+                cb_q = re.sub(r"\b(llc|inc|ltd|gmbh|co|corp|company)\b", "", business_name, flags=re.IGNORECASE).strip()
+                r = await client.get("https://autocomplete.clearbit.com/v1/companies/suggest", params={"query": cb_q})
+                if r.status_code == 200:
+                    for item in r.json():
+                        if self._clearbit_matches_business(business_name, city, category_name, item.get("name", ""), item.get("domain", "")):
+                            return f"https://{item['domain'].lstrip('/')}"
+            except Exception:
+                return None
+            return None
+
         async def _check_one(client: httpx.AsyncClient, dom: str, sl: str) -> Optional[str]:
             try:
                 resp = await client.get(f"https://{dom}")
                 eff = str(resp.url)
                 if is_social_domain(eff) or is_directory_domain(eff, business_name=business_name):
                     return None
-                lower = resp.text[:65000].lower() if resp.text else ""
+                lower = resp.text[:48000].lower() if resp.text else ""
                 if any(pm in lower for pm in parked_markers):
                     return None
                 if 200 <= resp.status_code < 400:
@@ -436,21 +499,25 @@ class WebsiteVerificationEngine:
                     brand_hits = sum(1 for bw in brand_words if len(bw) >= 4 and bw in lower)
                     word_hits = sum(1 for aw in words if len(aw) >= 4 and aw in lower)
                     city_hit = bool(city_l and len(city_l) >= 3 and city_l in lower)
-                    if phone_hit or (brand_hits >= 1 and city_hit) or (brand_hits >= 1 and word_hits >= 2):
+                    if phone_hit or (has_distinct_brand and brand_hits >= 1 and (city_hit or word_hits >= 2)):
                         return eff
                 elif resp.status_code in (403, 503):
                     slug_alpha = re.sub(r"[^a-z0-9]", "", sl)
                     words_in_slug = sum(1 for aw in words if len(aw) >= 4 and aw in slug_alpha)
-                    if words_in_slug >= 2 and len(slug_alpha) >= 11 and tokens["brand"]:
+                    if words_in_slug >= 2 and len(slug_alpha) >= 11 and has_distinct_brand:
                         return eff
             except Exception:
                 return None
             return None
 
-        async with httpx.AsyncClient(headers=HEADERS, timeout=4.0, follow_redirects=True, verify=False) as client:
-            results = await asyncio.gather(*[_check_one(client, d, s) for d, s in resolving])
+        async with httpx.AsyncClient(headers=HEADERS, timeout=2.8, follow_redirects=True, verify=False) as client:
+            results = await asyncio.gather(
+                _check_clearbit(client),
+                *[_check_one(client, d, s) for d, s in candidates],
+                return_exceptions=True,
+            )
             for hit in results:
-                if hit:
+                if isinstance(hit, str) and hit:
                     return hit
         return None
 
