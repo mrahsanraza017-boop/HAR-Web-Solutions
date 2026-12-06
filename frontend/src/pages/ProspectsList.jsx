@@ -13,7 +13,7 @@ import {
   Trash2,
   MessageSquare
 } from 'lucide-react';
-import { fetchProspects, getExportCsvUrl, getExportExcelUrl, clearAllProspects } from '../api';
+import { fetchProspects, getExportCsvUrl, getExportExcelUrl, clearAllProspects, verifyAndCleanProspects } from '../api';
 
 const COUNTRIES = [
   { code: '', label: 'All Countries' },
@@ -86,6 +86,22 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
     loadProspects();
   };
 
+  const [verifyingCleanup, setVerifyingCleanup] = useState(false);
+
+  const handleVerifyCleanup = async () => {
+    setVerifyingCleanup(true);
+    try {
+      const res = await verifyAndCleanProspects();
+      setPage(1);
+      await loadProspects();
+      alert(res?.message || `Re-verified ${res?.checked || 0} leads and removed ${res?.removed || 0} with websites.`);
+    } catch (err) {
+      alert("Verification cleanup error: " + err.message);
+    } finally {
+      setVerifyingCleanup(false);
+    }
+  };
+
   const handleClearAll = async () => {
     if (window.confirm("Are you sure you want to delete all leads from the database? This cannot be undone.")) {
       try {
@@ -125,7 +141,17 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
         </div>
 
         {/* Export & Manage Actions */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleVerifyCleanup}
+            disabled={verifyingCleanup}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-950/40 hover:bg-amber-900/60 disabled:opacity-50 text-amber-300 hover:text-amber-200 text-xs font-semibold border border-amber-800/50 transition-colors cursor-pointer"
+            title="Re-verify stored leads and remove any business that has a website"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${verifyingCleanup ? 'animate-spin' : ''}`} />
+            {verifyingCleanup ? 'Re-Verifying...' : 'Re-Verify Websites'}
+          </button>
           <button
             type="button"
             onClick={handleClearAll}

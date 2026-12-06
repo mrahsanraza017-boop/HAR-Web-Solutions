@@ -1,12 +1,12 @@
 import re
 import socket
+import asyncio
 import httpx
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, quote_plus
 from bs4 import BeautifulSoup
 from typing import Tuple, List, Dict, Any, Optional
-from datetime import datetime, timezone
 from app.core.constants import SOCIAL_DOMAINS, DIRECTORY_DOMAINS, DIRECTORY_PATH_PATTERNS
-from app.core.scoring import calculate_lead_score
+from app.config import settings
 from app.services.contact_extractor import extract_clean_email, extract_social_links
 
 # Headers for respectful public query lookups
@@ -16,31 +16,97 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9,de;q=0.8"
 }
 
+SHORTENER_DOMAINS = (
+    "bit.ly", "tinyurl.com", "goo.gl", "ow.ly", "t.co", "rb.gy",
+    "is.gd", "rebrand.ly", "shorturl.at", "linktr.ee", "bio.link",
+    "beacons.ai", "taplink.cc"
+)
+
+STOP_WORDS = {
+    "llc", "inc", "ltd", "gmbh", "co", "corp", "corporation", "limited", "pty",
+    "company", "services", "service", "solutions", "solution", "group", "enterprises",
+    "and", "the", "of", "in", "at", "by", "for", "to", "your", "best", "pro", "pros"
+}
+
+GENERIC_NICHE_WORDS = {
+    "roofing", "roofer", "roofers", "roof", "plumbing", "plumber", "plumbers",
+    "dental", "dentist", "clinic", "clinics", "solar", "construction", "contractor",
+    "contractors", "cleaning", "cleaners", "hvac", "heating", "cooling", "air",
+    "conditioning", "real", "estate", "agency", "agencies", "landscaping", "lawn",
+    "care", "auto", "repair", "mechanic", "mechanics", "beauty", "spa", "interior",
+    "design", "studio", "brothers", "sons", "family", "local", "emergency", "home", "house"
+}
+
+def _extract_host(url: str) -> str:
+    if not url:
+        return ""
+    u = url.strip()
+    if u and not u.startswith(("http://", "https://")):
+        u = "https://" + u.lstrip("/")
+    parsed = urlparse(u)
+    host = (parsed.hostname or "").lower().strip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    if not host or not domain:
+        return False
+    dom = domain.lower().strip().strip(".")
+    if dom.startswith("www."):
+        dom = dom[4:]
+    return host == dom or host.endswith("." + dom)
+
+def is_shortener_or_bio_domain(url: str) -> bool:
+    host = _extract_host(url)
+    return any(_host_matches_domain(host, d) for d in SHORTENER_DOMAINS)
+
 def is_social_domain(url: str) -> bool:
     if not url:
         return False
-    domain = urlparse(url).netloc.lower()
-    return any(s in domain for s in SOCIAL_DOMAINS)
+    host = _extract_host(url)
+    all_social = list(SOCIAL_DOMAINS) + ["wa.me", "whatsapp.com", "linktr.ee"]
+    return any(_host_matches_domain(host, s) for s in all_social)
 
 def is_directory_domain(url: str, business_name: Optional[str] = None) -> bool:
     if not url:
         return False
-    parsed = urlparse(url)
-    domain = parsed.netloc.lower()
+    parsed = urlparse(url.strip() if url.strip().startswith(("http://", "https://")) else f"https://{url.strip()}")
+    host = _extract_host(url)
     path = parsed.path.lower()
-    
-    # 1. Check known directory domains
-    if any(d in domain for d in DIRECTORY_DOMAINS):
+
+    # 1. Exact domain / subdomain match against known directories
+    if any(_host_matches_domain(host, d) for d in DIRECTORY_DOMAINS):
         return True
-        
-    # 2. Check profile path patterns (e.g. /dealer/name, /directory/name, /surgeon/name)
+    if re.match(r"^(?:[a-z0-9-]+\.)*(yelp|yellowpages|checkatrade|gelbeseiten|cylex|hotfrog|tripadvisor|trustpilot|birdeye)\.[a-z]{2,6}(?:\.[a-z]{2})?$", host):
+        return True
+
+    # 2. Profile path patterns (only treat as directory if NONE of the business's distinctive brand words are in the domain)
     if business_name and any(p in path for p in DIRECTORY_PATH_PATTERNS):
-        core_biz = re.sub(r'[^a-z0-9]', '', business_name.lower())[:8]
-        # If the domain name does not contain the business name, it's a directory/listing
-        if len(core_biz) >= 3 and core_biz not in re.sub(r'[^a-z0-9]', '', domain):
+        tokens = _tokenize_business(business_name)
+        brand_tokens = tokens["brand"] or tokens["all"]
+        dom_alpha = re.sub(r"[^a-z0-9]", "", host)
+        if brand_tokens and not any(len(t) >= 4 and t in dom_alpha for t in brand_tokens):
             return True
-            
+
     return False
+
+def _tokenize_business(name: str, city: str = "") -> Dict[str, List[str]]:
+    s = (name or "").lower()
+    for pat, repl in [("'s", "s"), ("\u2019s", "s"), ("'", ""), ("\u2019", "")]:
+        s = s.replace(pat, repl)
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    city_words = set(re.sub(r"[^a-z0-9\s]", " ", (city or "").lower()).split())
+    all_words: List[str] = []
+    brand_words: List[str] = []
+    for w in s.split():
+        if len(w) < 2 or w in STOP_WORDS:
+            continue
+        if w not in all_words:
+            all_words.append(w)
+        if len(w) >= 3 and w not in city_words and w not in GENERIC_NICHE_WORDS and w not in brand_words:
+            brand_words.append(w)
+    return {"all": all_words, "brand": brand_words, "city": list(city_words)}
 
 def clean_url(url: str) -> str:
     """Normalize and clean URL"""
@@ -69,7 +135,8 @@ class WebsiteVerificationEngine:
         maps_website_field: Optional[str] = None,
         maps_url: Optional[str] = None,
         known_phone: Optional[str] = None,
-        screen_confirmed_no_web: bool = False
+        screen_confirmed_no_web: bool = False,
+        discovery_source: str = "unknown"
     ) -> Tuple[str, Optional[str], Dict[str, Optional[str]], Optional[str], List[Dict[str, Any]]]:
         """
         Executes multi-step verification pipeline.
@@ -79,20 +146,42 @@ class WebsiteVerificationEngine:
         evidence_list = []
         social_links = {"facebook_url": None, "instagram_url": None, "linkedin_url": None}
         discovered_email = None
-        verified_website = None
 
         # STEP 1: Inspect Google Maps website field
         if maps_website_field:
             maps_web_clean = clean_url(maps_website_field)
+
+            # Unwrap URL shorteners / bio links if encountered
+            if is_shortener_or_bio_domain(maps_web_clean):
+                unwrapped_url, bio_urls = await self._unwrap_shortener_or_bio(maps_web_clean)
+                if unwrapped_url and not is_social_domain(unwrapped_url) and not is_directory_domain(unwrapped_url, business_name=business_name) and not is_shortener_or_bio_domain(unwrapped_url):
+                    evidence_list.append({
+                        "evidence_type": "GOOGLE_MAPS_DOMAIN_VALIDATION",
+                        "query_used": f"GET {maps_web_clean}",
+                        "source_url": unwrapped_url,
+                        "finding": f"Shortened profile link resolved to official website '{unwrapped_url}'.",
+                        "verification_result": "CONFIRMED_ACTIVE_WEBSITE"
+                    })
+                    return "WEBSITE_FOUND", unwrapped_url, social_links, discovered_email, evidence_list
+                for bu in bio_urls:
+                    if not is_social_domain(bu) and not is_directory_domain(bu, business_name=business_name) and self._result_matches_business(business_name, city, bu, business_name, city):
+                        evidence_list.append({
+                            "evidence_type": "GOOGLE_MAPS_DOMAIN_VALIDATION",
+                            "query_used": f"GET {maps_web_clean}",
+                            "source_url": bu,
+                            "finding": f"Bio-link profile contains official website '{bu}'.",
+                            "verification_result": "CONFIRMED_ACTIVE_WEBSITE"
+                        })
+                        return "WEBSITE_FOUND", bu, social_links, discovered_email, evidence_list
+
             parsed_maps_domain = urlparse(maps_web_clean).netloc.lower()
 
             if is_social_domain(maps_web_clean):
-                # Google Maps lists a Facebook or Instagram page as their website
                 evidence_list.append({
                     "evidence_type": "GOOGLE_MAPS_FIELD_ANALYSIS",
                     "query_used": "maps_details.website",
                     "source_url": maps_url or maps_web_clean,
-                    "finding": f"Google Maps website field points to social profile: {maps_web_clean}. Classified as social placeholder.",
+                    "finding": f"Google Maps website field points to social profile: {maps_web_clean}. Checking web for standalone website.",
                     "verification_result": "CONFIRMED_SOCIAL"
                 })
                 extracted_soc = extract_social_links([maps_web_clean])
@@ -109,10 +198,6 @@ class WebsiteVerificationEngine:
                     "verification_result": "UNCERTAIN"
                 })
             else:
-                # Potential genuine independent website listed on Google Maps
-                # ABSOLUTE RULE: If Google Maps profile lists an official website domain,
-                # IT HAS A WEBSITE! Headless bot timeouts, WAF/Cloudflare 520 challenges must NEVER
-                # cause this business to be classified as NO_WEBSITE.
                 is_active, title, page_text = await self._test_domain(maps_web_clean)
                 if page_text:
                     discovered_email = extract_clean_email(page_text)
@@ -135,7 +220,7 @@ class WebsiteVerificationEngine:
                     "evidence_type": "GOOGLE_MAPS_OVERVIEW_SCREEN_INSPECTION",
                     "query_used": maps_url or f"{business_name} in {city}",
                     "source_url": maps_url,
-                    "finding": "Google Maps Overview screen directly inspected via browser automation. Confirmed no website URL listed; 'Add website' prompt explicitly present under Add missing information.",
+                    "finding": "Google Maps Overview screen directly inspected via browser automation. Confirmed no website URL listed.",
                     "verification_result": "CONFIRMED_ABSENT"
                 })
             else:
@@ -143,13 +228,25 @@ class WebsiteVerificationEngine:
                     "evidence_type": "GOOGLE_MAPS_FIELD_ANALYSIS",
                     "query_used": "maps_details.website",
                     "source_url": maps_url,
-                    "finding": "Google Maps website field is empty, but Overview screen was not confirmed with 'Add website' prompt. Verification requires strict confirmation.",
+                    "finding": f"Profile website field is empty ({discovery_source}); running domain probes and web search verification.",
                     "verification_result": "UNCERTAIN"
                 })
 
-        # STEP 2: Conduct independent search query for business + city + country
+        # STEP 2: Direct DNS + HTTP Domain-Slug Probe (catches websites omitted from Google Maps)
+        probed_url = await self._probe_business_domains(business_name, city, country_name, known_phone)
+        if probed_url:
+            evidence_list.append({
+                "evidence_type": "DOMAIN_PROBE_MATCH",
+                "query_used": f"DNS/HTTP probe for {business_name}",
+                "source_url": probed_url,
+                "finding": f"Domain probe confirmed active official business website: '{probed_url}'.",
+                "verification_result": "CONFIRMED_ACTIVE_WEBSITE"
+            })
+            return "WEBSITE_FOUND", probed_url, social_links, discovered_email, evidence_list
+
+        # STEP 3: Independent multi-engine search query for business + city
         search_query = f'"{business_name}" "{city}"'
-        search_results = await self._perform_web_search(search_query)
+        search_ok, search_results = await self._perform_web_search(business_name, city, country_name, known_phone)
 
         candidate_domains = []
         for res in search_results:
@@ -159,7 +256,6 @@ class WebsiteVerificationEngine:
             if not url:
                 continue
 
-            # Check if search result points to social profiles
             if is_social_domain(url):
                 soc_match = extract_social_links([url])
                 for k, v in soc_match.items():
@@ -169,24 +265,18 @@ class WebsiteVerificationEngine:
                     discovered_email = extract_clean_email(snippet)
                 continue
 
-            # Check if search result is a directory
             if is_directory_domain(url, business_name=business_name):
                 if not discovered_email:
                     discovered_email = extract_clean_email(snippet)
                 continue
 
-            # Candidate independent domain
-            domain = urlparse(url).netloc.lower()
+            domain = _extract_host(url)
             candidate_domains.append((url, domain, title, snippet))
 
-        # STEP 3: Validate candidate independent domains (if any)
+        # STEP 4: Validate candidate independent domains with tokenized brand matching
         if candidate_domains:
-            for cand_url, cand_dom, cand_title, cand_snippet in candidate_domains[:3]:
-                cleaned_biz = re.sub(r'[^a-z0-9]', '', business_name.lower())
-                cleaned_dom = re.sub(r'[^a-z0-9]', '', cand_dom)
-                
-                # Direct branding in domain or title
-                if (len(cleaned_biz) >= 4 and cleaned_biz[:6] in cleaned_dom) or (business_name.lower() in cand_title.lower()):
+            for cand_url, cand_dom, cand_title, cand_snippet in candidate_domains[:5]:
+                if self._result_matches_business(business_name, city, cand_url, cand_title, cand_snippet):
                     is_active, live_title, body = await self._test_domain(cand_url)
                     if is_active:
                         evidence_list.append({
@@ -200,18 +290,18 @@ class WebsiteVerificationEngine:
                             discovered_email = extract_clean_email(body)
                         return "WEBSITE_FOUND", cand_url, social_links, discovered_email, evidence_list
 
-        # STEP 4: If Overview screen did NOT positively confirm 'Add website', DO NOT guess NO_WEBSITE!
-        if not screen_confirmed_no_web:
+        # STEP 5: Require verified source (Playwright screen OR trusted Google Places + checks, OR working web search on OSM)
+        if not screen_confirmed_no_web and discovery_source != "google_places" and not search_ok:
             evidence_list.append({
                 "evidence_type": "VERIFICATION_VERDICT",
                 "query_used": search_query,
                 "source_url": maps_url,
-                "finding": f"Could not conclusively verify absence of website for '{business_name}' on Google Maps Overview screen. Classified as UNCERTAIN.",
+                "finding": f"Could not conclusively verify absence of website for '{business_name}' (unverified source & search unavailable). Classified as UNCERTAIN.",
                 "verification_result": "UNCERTAIN"
             })
             return "UNCERTAIN", None, social_links, discovered_email, evidence_list
 
-        # STEP 5: Overview screen was verified to have NO website and shows 'Add website'.
+        # STEP 6: Confirmed no independent website across Maps, domain probe, and search
         has_social_presence = any(social_links.values())
 
         if has_social_presence:
@@ -219,7 +309,7 @@ class WebsiteVerificationEngine:
                 "evidence_type": "MULTI_SIGNAL_ABSENCE_CONFIRMATION",
                 "query_used": search_query,
                 "source_url": social_links["facebook_url"] or social_links["instagram_url"],
-                "finding": f"Google Maps Overview screen and web search confirmed no standalone website. Business operates exclusively via social media profiles.",
+                "finding": "Google Maps, domain probes, and web search confirmed no standalone website. Business operates exclusively via social media profiles.",
                 "verification_result": "CONFIRMED_SOCIAL"
             })
             return "SOCIAL_MEDIA_ONLY", None, social_links, discovered_email, evidence_list
@@ -228,10 +318,141 @@ class WebsiteVerificationEngine:
                 "evidence_type": "MULTI_SIGNAL_ABSENCE_CONFIRMATION",
                 "query_used": search_query,
                 "source_url": maps_url,
-                "finding": f"Google Maps Overview screen and web search confirmed: No official website exists for '{business_name}' in {city}. 'Add website' prompt explicitly verified.",
+                "finding": f"Google Maps, domain probes, and web search confirmed: No official website exists for '{business_name}' in {city}.",
                 "verification_result": "CONFIRMED_ABSENT"
             })
             return "NO_WEBSITE", None, social_links, discovered_email, evidence_list
+
+    def _result_matches_business(self, business_name: str, city: str, url: str, title: str, snippet: str) -> bool:
+        host = _extract_host(url)
+        if not host or is_social_domain(url) or is_directory_domain(url, business_name=business_name):
+            return False
+        tokens = _tokenize_business(business_name, city)
+        brand = tokens["brand"] or tokens["all"]
+        host_alpha = re.sub(r"[^a-z0-9]", "", host)
+        hay = f"{title} {snippet}".lower()
+        city_l = (city or "").lower().strip()
+
+        brand_in_dom = sum(1 for bw in brand if len(bw) >= 4 and bw in host_alpha)
+        all_in_dom = sum(1 for aw in tokens["all"] if len(aw) >= 3 and aw in host_alpha)
+        brand_in_text = sum(1 for bw in brand if len(bw) >= 4 and bw in hay)
+
+        if all_in_dom >= 2:
+            return True
+        if brand_in_dom >= 1 and (brand_in_text >= 1 or (city_l and city_l in hay)):
+            return True
+        return False
+
+    async def _unwrap_shortener_or_bio(self, url: str) -> Tuple[Optional[str], List[str]]:
+        bio_urls: List[str] = []
+        try:
+            async with httpx.AsyncClient(headers=HEADERS, timeout=5.0, follow_redirects=True, verify=False) as client:
+                resp = await client.get(url)
+                final_url = str(resp.url)
+                if resp.text:
+                    for m in re.findall(r'href="(https?://[^"]+)"', resp.text[:50000], re.IGNORECASE):
+                        bio_urls.append(m)
+                return final_url, bio_urls
+        except Exception:
+            return None, bio_urls
+
+    async def _probe_business_domains(
+        self,
+        business_name: str,
+        city: str,
+        country_name: str,
+        known_phone: Optional[str]
+    ) -> Optional[str]:
+        tokens = _tokenize_business(business_name, city)
+        words = tokens["all"]
+        if not words:
+            return None
+
+        slugs = ["".join(words), "-".join(words)]
+        if len(words) >= 2:
+            slugs.extend([words[0] + words[1], f"{words[0]}-{words[1]}", words[0] + words[-1], f"{words[0]}-{words[-1]}"])
+        if len(words) >= 3:
+            slugs.extend([words[0] + words[1] + words[2], words[0] + words[2], f"{words[0]}-{words[2]}"])
+        clean_city = re.sub(r"[^a-z0-9]", "", (city or "").lower())
+        if tokens["brand"] and len(clean_city) >= 3 and len(tokens["brand"][0]) >= 4:
+            slugs.append(tokens["brand"][0] + clean_city)
+
+        unique_slugs = []
+        for sl in slugs:
+            if 6 <= len(sl) <= 45 and sl not in unique_slugs:
+                unique_slugs.append(sl)
+
+        tlds = ["com", "net", "org"]
+        cn_l = (country_name or "").lower()
+        if "kingdom" in cn_l or cn_l == "uk":
+            tlds.append("co.uk")
+        elif "australia" in cn_l:
+            tlds.append("com.au")
+        elif "germany" in cn_l:
+            tlds.insert(0, "de")
+        elif "emirates" in cn_l or "uae" in cn_l:
+            tlds.insert(0, "ae")
+
+        candidates = []
+        for sl in unique_slugs[:8]:
+            for tld in tlds:
+                candidates.append((f"{sl}.{tld}", sl))
+
+        loop = asyncio.get_running_loop()
+        resolving: List[Tuple[str, str]] = []
+        for dom, sl in candidates[:16]:
+            if len(resolving) >= 5:
+                break
+            try:
+                await loop.run_in_executor(None, socket.gethostbyname, dom)
+                resolving.append((dom, sl))
+            except Exception:
+                continue
+
+        if not resolving:
+            return None
+
+        phone_digits = re.sub(r"\D", "", known_phone or "")[-7:]
+        brand_words = tokens["brand"] or words
+        city_l = (city or "").lower().strip()
+        parked_markers = (
+            "this domain is for sale", "buy this domain", "domain is for sale",
+            "hugedomains.com", "dan.com", "afternic.com", "sedoparking",
+            "parkingcrew", "bodis.com", "expired domain", "website coming soon"
+        )
+
+        async def _check_one(client: httpx.AsyncClient, dom: str, sl: str) -> Optional[str]:
+            try:
+                resp = await client.get(f"https://{dom}")
+                eff = str(resp.url)
+                if is_social_domain(eff) or is_directory_domain(eff, business_name=business_name):
+                    return None
+                lower = resp.text[:65000].lower() if resp.text else ""
+                if any(pm in lower for pm in parked_markers):
+                    return None
+                if 200 <= resp.status_code < 400:
+                    body_digits = re.sub(r"\D", "", lower)
+                    phone_hit = len(phone_digits) == 7 and phone_digits in body_digits
+                    brand_hits = sum(1 for bw in brand_words if len(bw) >= 4 and bw in lower)
+                    word_hits = sum(1 for aw in words if len(aw) >= 4 and aw in lower)
+                    city_hit = bool(city_l and len(city_l) >= 3 and city_l in lower)
+                    if phone_hit or (brand_hits >= 1 and city_hit) or (brand_hits >= 1 and word_hits >= 2):
+                        return eff
+                elif resp.status_code in (403, 503):
+                    slug_alpha = re.sub(r"[^a-z0-9]", "", sl)
+                    words_in_slug = sum(1 for aw in words if len(aw) >= 4 and aw in slug_alpha)
+                    if words_in_slug >= 2 and len(slug_alpha) >= 11 and tokens["brand"]:
+                        return eff
+            except Exception:
+                return None
+            return None
+
+        async with httpx.AsyncClient(headers=HEADERS, timeout=4.0, follow_redirects=True, verify=False) as client:
+            results = await asyncio.gather(*[_check_one(client, d, s) for d, s in resolving])
+            for hit in results:
+                if hit:
+                    return hit
+        return None
 
     async def _test_domain(self, url: str) -> Tuple[bool, str, str]:
         """
@@ -263,40 +484,120 @@ class WebsiteVerificationEngine:
             return True, "Domain Active (DNS Verified)", ""
         return False, "", ""
 
-    async def _perform_web_search(self, query: str) -> List[Dict[str, str]]:
+    async def _perform_web_search(
+        self,
+        business_name: str,
+        city: str,
+        country_name: str,
+        known_phone: Optional[str] = None
+    ) -> Tuple[bool, List[Dict[str, str]]]:
         """
-        Execute fast public web search for domain verification using DuckDuckGo Lite.
-        Returns parsed results list: [{"url": ..., "title": ..., "snippet": ...}]
+        Execute multi-engine web search using Gemini Google Search Grounding (if configured),
+        Yahoo Search, and DuckDuckGo Lite fallback.
         """
-        results = []
-        try:
-            encoded_q = unquote(query)
-            async with httpx.AsyncClient(headers=HEADERS, timeout=self.timeout, follow_redirects=True) as client:
-                resp = await client.post(
-                    "https://lite.duckduckgo.com/lite/",
-                    data={"q": encoded_q},
-                    headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded"}
-                )
-                if resp.status_code == 200:
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    links = soup.select("a.result-link")
-                    snippets = soup.select("td.result-snippet")
-                    for i in range(min(len(links), len(snippets), 8)):
-                        raw_href = links[i].get("href", "")
-                        actual_url = raw_href
-                        if "uddg=" in raw_href:
-                            try:
-                                actual_url = unquote(raw_href.split("uddg=")[1].split("&")[0])
-                            except Exception:
-                                actual_url = raw_href
+        results: List[Dict[str, str]] = []
+        search_ok = False
+        query = f"{business_name} {city}".strip()
 
-                        if actual_url and actual_url.startswith("http"):
-                            results.append({
-                                "url": actual_url,
-                                "title": links[i].get_text(strip=True),
-                                "snippet": snippets[i].get_text(strip=True)
-                            })
+        try:
+            async with httpx.AsyncClient(headers=HEADERS, timeout=self.timeout, follow_redirects=True) as client:
+                # 1. Gemini Google Search Grounding (if key is present)
+                gemini_key = (settings.GEMINI_API_KEY or "").strip()
+                if gemini_key:
+                    try:
+                        prompt = (
+                            f'Find the official website URL (if one exists) for "{business_name}" in {city}, {country_name}'
+                            + (f" (phone {known_phone})" if known_phone else "")
+                            + ". Reply concisely with the official URL or NONE."
+                        )
+                        gr = await client.post(
+                            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={quote_plus(gemini_key)}",
+                            json={
+                                "contents": [{"parts": [{"text": prompt}]}],
+                                "tools": [{"google_search": {}}],
+                                "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+                            },
+                            timeout=6.0,
+                        )
+                        if gr.status_code == 200:
+                            gd = gr.json()
+                            cands = gd.get("candidates") or []
+                            if cands:
+                                gm = cands[0].get("groundingMetadata") or {}
+                                chunks = gm.get("groundingChunks") or []
+                                gtext = ((cands[0].get("content") or {}).get("parts") or [{}])[0].get("text") or ""
+                                if chunks or gtext:
+                                    search_ok = True
+                                for ck in chunks:
+                                    wt = ((ck.get("web") or {}).get("title") or "").strip()
+                                    wu = ((ck.get("web") or {}).get("uri") or "").strip()
+                                    if wt and re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", wt, re.IGNORECASE):
+                                        results.append({"url": f"https://{wt}", "title": wt, "snippet": ""})
+                                    elif wu and "vertexaisearch.cloud.google.com" not in wu:
+                                        results.append({"url": wu, "title": wt, "snippet": ""})
+                                for u in re.findall(r"https?://[^\s\"'<>)\]]+", gtext, re.IGNORECASE):
+                                    results.append({"url": u.rstrip(".,;:"), "title": gtext[:120], "snippet": gtext[:200]})
+                    except Exception:
+                        pass
+
+                # 2. Yahoo Search
+                if not results:
+                    try:
+                        yr = await client.get(
+                            "https://search.yahoo.com/search",
+                            params={"p": query},
+                            timeout=6.0,
+                        )
+                        if yr.status_code == 200 and len(yr.text) > 5000:
+                            ysoup = BeautifulSoup(yr.text, "html.parser")
+                            yahoo_cnt = 0
+                            for a in ysoup.select("div.algo a, h3.title a, .compTitle a"):
+                                href = a.get("href", "")
+                                m = re.search(r"/RU=([^/]+)/", href)
+                                real = unquote(m.group(1)) if m else href
+                                if real.startswith("http") and "yahoo.com" not in real:
+                                    results.append({"url": real, "title": a.get_text(" ", strip=True), "snippet": ""})
+                                    yahoo_cnt += 1
+                                if yahoo_cnt >= 10:
+                                    break
+                            if yahoo_cnt > 0:
+                                search_ok = True
+                    except Exception:
+                        pass
+
+                # 3. DuckDuckGo Lite fallback
+                if not search_ok:
+                    try:
+                        resp = await client.post(
+                            "https://lite.duckduckgo.com/lite/",
+                            data={"q": f'"{business_name}" "{city}"'},
+                            headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded"},
+                            timeout=6.0,
+                        )
+                        if resp.status_code == 200:
+                            soup = BeautifulSoup(resp.text, "html.parser")
+                            links = soup.select("a.result-link")
+                            snippets = soup.select("td.result-snippet")
+                            if links:
+                                search_ok = True
+                            for i in range(min(len(links), 8)):
+                                raw_href = links[i].get("href", "")
+                                actual_url = raw_href
+                                if "uddg=" in raw_href:
+                                    try:
+                                        actual_url = unquote(raw_href.split("uddg=")[1].split("&")[0])
+                                    except Exception:
+                                        actual_url = raw_href
+                                if actual_url and actual_url.startswith("http"):
+                                    snip_text = snippets[i].get_text(strip=True) if i < len(snippets) else ""
+                                    results.append({
+                                        "url": actual_url,
+                                        "title": links[i].get_text(strip=True),
+                                        "snippet": snip_text,
+                                    })
+                    except Exception:
+                        pass
         except Exception:
             pass
-        return results
+        return search_ok, results
 

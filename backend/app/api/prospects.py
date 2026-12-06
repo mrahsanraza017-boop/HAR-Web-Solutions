@@ -30,8 +30,10 @@ async def list_prospects(
     if qualified_only:
         filters.append(Business.is_qualified == True)
         filters.append(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]))
+        filters.append(or_(Business.website_url.is_(None), func.trim(Business.website_url) == ""))
     elif not website_status:
         filters.append(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"]))
+        filters.append(or_(Business.website_url.is_(None), func.trim(Business.website_url) == ""))
     if country_code:
         filters.append(Business.country_code == country_code.upper())
     if category_id:
@@ -91,6 +93,49 @@ async def clear_all_prospects(db: AsyncSession = Depends(get_db)):
     )
     await db.commit()
     return {"status": "success", "message": "All business leads deleted successfully"}
+
+@router.post("/verify-cleanup")
+async def verify_and_clean_prospects(db: AsyncSession = Depends(get_db)):
+    """Re-verify saved prospects and remove any business that actually has an official website."""
+    from app.services.verification import WebsiteVerificationEngine, is_social_domain, is_directory_domain
+    verifier = WebsiteVerificationEngine()
+
+    res = await db.execute(select(Business))
+    rows = res.scalars().all()
+    checked = 0
+    removed = 0
+
+    for b in rows:
+        checked += 1
+        existing_web = (b.website_url or "").strip()
+        has_site = bool(existing_web and not is_social_domain(existing_web) and not is_directory_domain(existing_web, business_name=b.name))
+        if not has_site:
+            vst, _, _, _, _ = await verifier.verify_business_website(
+                business_name=b.name,
+                city=b.city,
+                country_name=b.country_name,
+                maps_website_field=existing_web or None,
+                maps_url=b.google_maps_url,
+                known_phone=b.phone,
+                discovery_source="osm" if (b.place_id or "").startswith("osm_") else "google_places",
+            )
+            if vst == "WEBSITE_FOUND":
+                has_site = True
+        if has_site:
+            await db.execute(delete(VerificationEvidence).where(VerificationEvidence.business_id == b.id))
+            await db.execute(delete(Business).where(Business.id == b.id))
+            removed += 1
+
+    await db.commit()
+    rem_res = await db.execute(select(func.count(Business.id)).where(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"])))
+    remaining = rem_res.scalar_one()
+    return {
+        "status": "success",
+        "checked": checked,
+        "removed": removed,
+        "remaining": remaining,
+        "message": f"Re-verified {checked} prospects: removed {removed} businesses with websites."
+    }
 
 @router.get("/{prospect_id}", response_model=BusinessResponse)
 async def get_prospect_detail(prospect_id: int, db: AsyncSession = Depends(get_db)):

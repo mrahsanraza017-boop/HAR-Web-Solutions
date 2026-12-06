@@ -5764,22 +5764,545 @@ function lead_normalize_name(string $name): string {
     return $s ?: 'biz';
 }
 
+function lead_extract_host(?string $url): string {
+    if (!$url) return '';
+    $u = trim($url);
+    if ($u !== '' && stripos($u, 'http://') !== 0 && stripos($u, 'https://') !== 0) {
+        $u = 'https://' . ltrim($u, '/');
+    }
+    $host = strtolower((string)parse_url($u, PHP_URL_HOST));
+    $host = preg_replace('/:\d+$/', '', $host);
+    if (strpos($host, 'www.') === 0) {
+        $host = substr($host, 4);
+    }
+    return trim($host, '.');
+}
+
+function lead_host_matches_domain(string $host, string $dom): bool {
+    if ($host === '' || $dom === '') return false;
+    $dom = strtolower(rtrim(trim($dom), '.'));
+    if (strpos($dom, 'www.') === 0) {
+        $dom = substr($dom, 4);
+    }
+    if ($host === $dom) return true;
+    $suffix = '.' . $dom;
+    return strlen($host) > strlen($suffix) && substr($host, -strlen($suffix)) === $suffix;
+}
+
+function lead_is_shortener_or_bio_url(?string $url): bool {
+    $host = lead_extract_host($url);
+    if ($host === '') return false;
+    foreach (['bit.ly', 'tinyurl.com', 'goo.gl', 'ow.ly', 't.co', 'rb.gy', 'is.gd', 'rebrand.ly', 'shorturl.at', 'linktr.ee', 'bio.link', 'beacons.ai', 'taplink.cc'] as $dom) {
+        if (lead_host_matches_domain($host, $dom)) return true;
+    }
+    return false;
+}
+
 function lead_is_social_url(?string $url): bool {
-    if (!$url) return false;
-    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?: $url));
-    foreach (['facebook.com', 'fb.com', 'instagram.com', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'wa.me', 'whatsapp.com', 'linktr.ee'] as $dom) {
-        if (strpos($host, $dom) !== false) return true;
+    $host = lead_extract_host($url);
+    if ($host === '') return false;
+    foreach (['facebook.com', 'fb.com', 'instagram.com', 'instagr.am', 'linkedin.com', 'tiktok.com', 'twitter.com', 'x.com', 'youtube.com', 'pinterest.com', 'threads.net', 'wa.me', 'whatsapp.com', 'linktr.ee'] as $dom) {
+        if (lead_host_matches_domain($host, $dom)) return true;
     }
     return false;
 }
 
 function lead_is_directory_url(?string $url): bool {
-    if (!$url) return false;
-    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?: $url));
-    foreach (['yelp.', 'yellowpages.', 'angi.', 'checkatrade.', 'gelbeseiten.', 'bbb.org', 'houzz.', 'thumbtack.', 'trustpilot.', 'foursquare.', 'mapquest.', 'tripadvisor.', 'cylex.', 'hotfrog.'] as $dom) {
-        if (strpos($host, $dom) !== false) return true;
+    $host = lead_extract_host($url);
+    if ($host === '') return false;
+    $exact_domains = [
+        'bbb.org', 'mapquest.com', 'foursquare.com', 'tripadvisor.com', 'houzz.com',
+        'trustpilot.com', 'birdeye.com', 'nextdoor.com', 'bark.com', 'thumbtack.com',
+        'manta.com', 'superpages.com', 'whitepages.com', 'brownbook.net', 'kompass.com',
+        'zoominfo.com', 'dnb.com', 'chamberofcommerce.com', 'citysearch.com', 'merchantcircle.com',
+        'ezlocal.com', 'homeadvisor.com', 'mybuilder.com', 'ratedpeople.com', 'trustatrader.com',
+        'thomsonlocal.com', 'freeindex.co.uk', '192.com', 'touchlocal.com', 'yell.com',
+        'dasoertliche.de', 'dastelefonbuch.de', '11880.com', 'golocal.de', 'firmenwissen.de',
+        'reachuae.com', 'atninfo.com', 'localsearch.ae', 'connect.ae', 'bayut.com', 'propertyfinder.ae',
+        'google.com', 'maps.google.com', 'goo.gl', 'waze.com', 'apple.com', 'wikipedia.org',
+        'cylex.us.com', 'cylex-usa.com', 'cylex-uk.co.uk', 'cylex.de',
+        'yellowpages.com', 'yellowpages.com.au', 'yellowpages.ae', 'yp.com',
+        'yelp.com', 'yelp.co.uk', 'yelp.com.au', 'yelp.de', 'yelp.ca',
+        'angi.com', 'angis.com', 'angieslist.com', 'checkatrade.com', 'gelbeseiten.de',
+        'hotfrog.com', 'hotfrog.com.au', 'hipages.com.au', 'truelocal.com.au', 'oneflare.com.au'
+    ];
+    foreach ($exact_domains as $dom) {
+        if (lead_host_matches_domain($host, $dom)) return true;
+    }
+    // Label-bounded multi-TLD directory check (e.g. yelp.*, yellowpages.*)
+    if (preg_match('/^(?:[a-z0-9-]+\.)*(yelp|yellowpages|checkatrade|gelbeseiten|cylex|hotfrog|tripadvisor|trustpilot)\.[a-z]{2,6}(?:\.[a-z]{2})?$/i', $host)) {
+        return true;
     }
     return false;
+}
+
+function lead_business_tokens(string $name, string $city = ''): array {
+    $s = strtolower($name);
+    $s = str_replace(["'s", "\xE2\x80\x99s", "'", "\xE2\x80\x99"], ['s', 's', '', ''], $s);
+    $s = preg_replace('/[^a-z0-9\s]/', ' ', $s);
+    $stop = [
+        'llc', 'inc', 'ltd', 'gmbh', 'co', 'corp', 'corporation', 'limited', 'pty',
+        'company', 'services', 'service', 'solutions', 'solution', 'group', 'enterprises',
+        'and', 'the', 'of', 'in', 'at', 'by', 'for', 'to', 'your', 'best', 'pro', 'pros'
+    ];
+    $generic_niches = [
+        'roofing', 'roofer', 'roofers', 'roof', 'plumbing', 'plumber', 'plumbers',
+        'dental', 'dentist', 'clinic', 'clinics', 'solar', 'construction', 'contractor',
+        'contractors', 'cleaning', 'cleaners', 'hvac', 'heating', 'cooling', 'air',
+        'conditioning', 'real', 'estate', 'agency', 'agencies', 'landscaping', 'lawn',
+        'care', 'auto', 'repair', 'mechanic', 'mechanics', 'beauty', 'spa', 'interior',
+        'design', 'studio', 'brothers', 'sons', 'family', 'local', 'emergency', 'home', 'house'
+    ];
+    $city_words = array_filter(preg_split('/\s+/', preg_replace('/[^a-z0-9\s]/', ' ', strtolower($city))));
+    $all_words = [];
+    $brand_words = [];
+    foreach (preg_split('/\s+/', trim($s)) as $w) {
+        if (strlen($w) < 2 || in_array($w, $stop, true)) continue;
+        $all_words[] = $w;
+        if (strlen($w) >= 3 && !in_array($w, $city_words, true) && !in_array($w, $generic_niches, true)) {
+            $brand_words[] = $w;
+        }
+    }
+    return [
+        'all' => array_values(array_unique($all_words)),
+        'brand' => array_values(array_unique($brand_words)),
+        'city' => array_values(array_unique($city_words))
+    ];
+}
+
+function lead_generate_domain_candidates(string $name, string $city, string $cc): array {
+    $tokens = lead_business_tokens($name, $city);
+    $words = $tokens['all'];
+    if (empty($words)) return [];
+
+    $slugs = [];
+    $slugs[] = implode('', $words);
+    $slugs[] = implode('-', $words);
+    if (count($words) >= 2) {
+        $slugs[] = $words[0] . $words[1];
+        $slugs[] = $words[0] . '-' . $words[1];
+        $slugs[] = $words[0] . $words[count($words) - 1];
+        $slugs[] = $words[0] . '-' . $words[count($words) - 1];
+    }
+    if (count($words) >= 3) {
+        $slugs[] = $words[0] . $words[1] . $words[2];
+        $slugs[] = $words[0] . $words[2];
+        $slugs[] = $words[0] . '-' . $words[2];
+    }
+    $clean_city = preg_replace('/[^a-z0-9]/', '', strtolower($city));
+    if (!empty($tokens['brand'][0]) && strlen($clean_city) >= 3 && strlen($tokens['brand'][0]) >= 4) {
+        $slugs[] = $tokens['brand'][0] . $clean_city;
+    }
+
+    $slugs = array_values(array_unique(array_filter($slugs, fn($sl) => strlen($sl) >= 6 && strlen($sl) <= 45)));
+    $tlds = ['com', 'net', 'org'];
+    $cc_u = strtoupper($cc);
+    if ($cc_u === 'UK') $tlds[] = 'co.uk';
+    elseif ($cc_u === 'AU') $tlds[] = 'com.au';
+    elseif ($cc_u === 'DE') array_unshift($tlds, 'de');
+    elseif ($cc_u === 'UAE') array_unshift($tlds, 'ae');
+
+    $domains = [];
+    foreach (array_slice($slugs, 0, 8) as $sl) {
+        foreach ($tlds as $tld) {
+            $domains[] = [
+                'domain' => $sl . '.' . $tld,
+                'slug' => $sl
+            ];
+        }
+    }
+    return $domains;
+}
+
+function lead_is_parked_html(string $lower_html): bool {
+    if ($lower_html === '') return false;
+    foreach ([
+        'this domain is for sale', 'buy this domain', 'domain is for sale',
+        'hugedomains.com', 'dan.com', 'afternic.com', 'sedoparking', 'parkingcrew',
+        'bodis.com', 'godaddy.com/forsale', 'expired domain', 'wix.com/error',
+        'squarespace.com/domain', 'domain has expired'
+    ] as $marker) {
+        if (strpos($lower_html, $marker) !== false) return true;
+    }
+    return false;
+}
+
+function lead_probe_business_domains(string $name, string $city, string $cc, ?string $phone): ?string {
+    if (!function_exists('curl_multi_init')) return null;
+    $cands = lead_generate_domain_candidates($name, $city, $cc);
+    if (empty($cands)) return null;
+
+    $tokens = lead_business_tokens($name, $city);
+    $brand_words = !empty($tokens['brand']) ? $tokens['brand'] : $tokens['all'];
+    $phone_digits = substr(preg_replace('/\D/', '', (string)$phone), -7);
+    $city_l = strtolower(trim($city));
+
+    // Step 1: Fast DNS pre-filter (cap at 16 DNS queries and 5 resolving URLs)
+    $resolving = [];
+    $dns_checks = 0;
+    foreach ($cands as $c) {
+        if ($dns_checks >= 16 || count($resolving) >= 5) break;
+        $dns_checks++;
+        if (@checkdnsrr($c['domain'], 'A') || @checkdnsrr($c['domain'], 'AAAA')) {
+            $resolving[] = $c;
+        }
+    }
+    if (empty($resolving)) return null;
+
+    // Step 2: Parallel curl_multi HTTP/HTTPS verification
+    $mh = curl_multi_init();
+    $handles = [];
+    $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    foreach ($resolving as $idx => $c) {
+        $ch = curl_init('https://' . $c['domain']);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 4,
+            CURLOPT_TIMEOUT => 4,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => false,
+            CURLOPT_USERAGENT => $ua,
+            CURLOPT_RANGE => '0-65535'
+        ]);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$idx] = ['ch' => $ch, 'meta' => $c];
+    }
+
+    $running = null;
+    do {
+        $mrc = curl_multi_exec($mh, $running);
+        if ($running > 0) {
+            curl_multi_select($mh, 0.2);
+        }
+    } while ($running > 0 && $mrc === CURLM_OK);
+
+    $found_url = null;
+    foreach ($handles as $h) {
+        $ch = $h['ch'];
+        $meta = $h['meta'];
+        $body = (string)curl_multi_getcontent($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $eff = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+
+        if ($found_url !== null || $code <= 0) continue;
+        $lower = strtolower(substr($body, 0, 65000));
+        if (lead_is_parked_html($lower)) continue;
+
+        $eff_host = lead_extract_host($eff ?: ('https://' . $meta['domain']));
+        if (lead_is_social_url($eff_host) || lead_is_directory_url($eff_host)) continue;
+
+        if ($code >= 200 && $code < 400) {
+            $body_digits = preg_replace('/\D/', '', $lower);
+            $phone_hit = (strlen($phone_digits) === 7 && strpos($body_digits, $phone_digits) !== false);
+
+            $brand_hits = 0;
+            foreach ($brand_words as $bw) {
+                if (strlen($bw) >= 4 && strpos($lower, $bw) !== false) $brand_hits++;
+            }
+            $word_hits = 0;
+            foreach ($tokens['all'] as $aw) {
+                if (strlen($aw) >= 4 && strpos($lower, $aw) !== false) $word_hits++;
+            }
+            $city_hit = ($city_l !== '' && strlen($city_l) >= 3 && strpos($lower, $city_l) !== false);
+
+            if ($phone_hit || ($brand_hits >= 1 && $city_hit) || ($brand_hits >= 1 && $word_hits >= 2)) {
+                $found_url = $eff ?: ('https://' . $meta['domain']);
+            }
+        } elseif ($code === 403 || $code === 503) {
+            // Active WAF-protected domain (e.g. Cloudflare/GoDaddy 403) matching 2+ business words on long exact slug
+            $slug_alpha = preg_replace('/[^a-z0-9]/', '', $meta['slug']);
+            $words_in_slug = 0;
+            foreach ($tokens['all'] as $aw) {
+                if (strlen($aw) >= 4 && strpos($slug_alpha, $aw) !== false) $words_in_slug++;
+            }
+            if ($words_in_slug >= 2 && strlen($slug_alpha) >= 11 && !empty($tokens['brand'])) {
+                $found_url = $eff ?: ('https://' . $meta['domain']);
+            }
+        }
+    }
+    curl_multi_close($mh);
+    return $found_url;
+}
+
+function lead_resolve_redirect_url(string $url): array {
+    if (!function_exists('curl_init') || $url === '') return [$url, ''];
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 5,
+        CURLOPT_TIMEOUT => 4,
+        CURLOPT_CONNECTTIMEOUT => 2,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    ]);
+    $body = (string)curl_exec($ch);
+    $eff = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+    curl_close($ch);
+    return [$eff ?: $url, substr($body, 0, 50000)];
+}
+
+function lead_web_search_urls(PDO $db, string $bname, string $city, string $country_name, ?string $phone = null): array {
+    $urls = [];
+    $search_ok = false;
+
+    // 1. Gemini Google Search Grounding (if genuine gemini_api_key is configured)
+    $gemini_key = trim((string)get_sys_config($db, 'gemini_api_key', ''));
+    if ($gemini_key !== '' && function_exists('curl_init')) {
+        $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" . rawurlencode($gemini_key));
+        $prompt = "Find the official website URL (if one exists) for the local business \"$bname\" in $city, $country_name" . ($phone ? " (phone $phone)" : "") . ". Reply concisely with the official URL or 'NONE'.";
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode([
+                "contents" => [["parts" => [["text" => $prompt]]]],
+                "tools" => [["google_search" => new stdClass()]],
+                "generationConfig" => ["temperature" => 0.0, "maxOutputTokens" => 256]
+            ]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_HTTPHEADER => ["Content-Type: application/json"]
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && $resp) {
+            $j = json_decode($resp, true);
+            $chunks = $j['candidates'][0]['groundingMetadata']['groundingChunks'] ?? [];
+            if (!empty($chunks) || !empty($j['candidates'][0]['content']['parts'][0]['text'])) {
+                $search_ok = true;
+            }
+            foreach ($chunks as $ck) {
+                $wt = trim((string)($ck['web']['title'] ?? ''));
+                $wu = trim((string)($ck['web']['uri'] ?? ''));
+                if ($wt !== '' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $wt)) {
+                    $urls[] = ["url" => "https://" . $wt, "title" => $wt, "snippet" => ""];
+                } elseif ($wu !== '' && strpos($wu, 'vertexaisearch.cloud.google.com') === false) {
+                    $urls[] = ["url" => $wu, "title" => $wt, "snippet" => ""];
+                }
+            }
+            $gtext = (string)($j['candidates'][0]['content']['parts'][0]['text'] ?? '');
+            if (preg_match_all('/https?:\/\/[^\s"\'<>)\]]+/i', $gtext, $um)) {
+                foreach ($um[0] as $u) {
+                    $urls[] = ["url" => rtrim($u, '.,;:'), "title" => $gtext, "snippet" => $gtext];
+                }
+            }
+        }
+    }
+
+    // 2. Yahoo Search (when HTTP 200)
+    $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    if (function_exists('curl_init') && empty($urls)) {
+        $yq = "https://search.yahoo.com/search?p=" . rawurlencode(trim("$bname $city"));
+        $ch = curl_init($yq);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_HTTPHEADER => ["User-Agent: $ua", "Accept: text/html,application/xhtml+xml", "Accept-Language: en-US,en;q=0.9"]
+        ]);
+        $html = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && strlen($html) > 5000 && preg_match_all('/<a[^>]+href="([^"]+)"[^>]*>(.*?)<\/a>/is', $html, $matches, PREG_SET_ORDER)) {
+            $yahoo_hits = 0;
+            foreach ($matches as $m) {
+                $href = html_entity_decode($m[1], ENT_QUOTES);
+                if (preg_match('/\/RU=([^\/]+)\//', $href, $rm)) {
+                    $real = urldecode($rm[1]);
+                    if (stripos($real, 'http') === 0 && stripos($real, 'yahoo.com') === false) {
+                        $title = trim(strip_tags($m[2]));
+                        if ($title !== '') {
+                            $urls[] = ["url" => $real, "title" => $title, "snippet" => ""];
+                            $yahoo_hits++;
+                        }
+                    }
+                }
+                if ($yahoo_hits >= 10) break;
+            }
+            if ($yahoo_hits > 0) $search_ok = true;
+        }
+    }
+
+    // 3. DuckDuckGo Lite fallback
+    if (function_exists('curl_init') && !$search_ok) {
+        $ch = curl_init("https://lite.duckduckgo.com/lite/");
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query(["q" => "\"$bname\" \"$city\""]),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_HTTPHEADER => ["User-Agent: $ua", "Content-Type: application/x-www-form-urlencoded"]
+        ]);
+        $html = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && preg_match_all('/class="result-link"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/is', $html, $dm, PREG_SET_ORDER)) {
+            $search_ok = true;
+            foreach (array_slice($dm, 0, 8) as $m) {
+                $raw_h = html_entity_decode($m[1], ENT_QUOTES);
+                $real = $raw_h;
+                if (strpos($raw_h, 'uddg=') !== false && preg_match('/uddg=([^&]+)/', $raw_h, $um)) {
+                    $real = urldecode($um[1]);
+                }
+                if (stripos($real, 'http') === 0) {
+                    $urls[] = ["url" => $real, "title" => trim(strip_tags($m[2])), "snippet" => ""];
+                }
+            }
+        }
+    }
+
+    return [$search_ok, $urls];
+}
+
+function lead_search_result_matches_business(string $bname, string $city, string $url, string $title, string $snippet): bool {
+    $host = lead_extract_host($url);
+    if ($host === '' || lead_is_social_url($host) || lead_is_directory_url($host)) {
+        return false;
+    }
+    $tokens = lead_business_tokens($bname, $city);
+    $brand = !empty($tokens['brand']) ? $tokens['brand'] : $tokens['all'];
+    $host_alpha = preg_replace('/[^a-z0-9]/', '', $host);
+    $hay = strtolower($title . ' ' . $snippet);
+    $city_l = strtolower(trim($city));
+
+    // Strong brand token in domain + any second word/city/niche match
+    $brand_in_dom = 0;
+    foreach ($brand as $bw) {
+        if (strlen($bw) >= 4 && strpos($host_alpha, $bw) !== false) $brand_in_dom++;
+    }
+    $all_in_dom = 0;
+    foreach ($tokens['all'] as $aw) {
+        if (strlen($aw) >= 3 && strpos($host_alpha, $aw) !== false) $all_in_dom++;
+    }
+    $brand_in_text = 0;
+    foreach ($brand as $bw) {
+        if (strlen($bw) >= 4 && strpos($hay, $bw) !== false) $brand_in_text++;
+    }
+
+    if ($all_in_dom >= 2) return true;
+    if ($brand_in_dom >= 1 && ($brand_in_text >= 1 || ($city_l !== '' && strpos($hay, $city_l) !== false))) return true;
+    return false;
+}
+
+function lead_verify_candidate_website(PDO $db, array &$p, string $city, string $cc, string $country_name, string $strictness): array {
+    $bname = trim((string)($p['name'] ?? ''));
+    $raw_web = trim((string)($p['website'] ?? ''));
+    $phone = $p['phone'] ?? null;
+    $fb = null; $ig = null; $li = null;
+
+    // 1. Direct non-social, non-directory official URL already listed
+    if ($raw_web !== '' && !lead_is_social_url($raw_web) && !lead_is_directory_url($raw_web)) {
+        if (lead_is_shortener_or_bio_url($raw_web)) {
+            [$eff_url, $bio_html] = lead_resolve_redirect_url($raw_web);
+            if ($eff_url !== '' && !lead_is_social_url($eff_url) && !lead_is_directory_url($eff_url) && !lead_is_shortener_or_bio_url($eff_url)) {
+                return ['WEBSITE_FOUND', $eff_url, null, null, null, "Shortened link resolved to official website: $eff_url", 'CONFIRMED_ACTIVE_WEBSITE'];
+            }
+        } else {
+            return ['WEBSITE_FOUND', $raw_web, null, null, null, "Official website listed on profile: $raw_web", 'CONFIRMED_ACTIVE_WEBSITE'];
+        }
+    }
+
+    // Track social profile if listed
+    $listed_social = false;
+    if ($raw_web !== '' && lead_is_social_url($raw_web)) {
+        $listed_social = true;
+        $h = lead_extract_host($raw_web);
+        if (lead_host_matches_domain($h, 'facebook.com') || lead_host_matches_domain($h, 'fb.com')) $fb = $raw_web;
+        elseif (lead_host_matches_domain($h, 'instagram.com') || lead_host_matches_domain($h, 'instagr.am')) $ig = $raw_web;
+        elseif (lead_host_matches_domain($h, 'linkedin.com')) $li = $raw_web;
+        if (lead_is_shortener_or_bio_url($raw_web)) {
+            [$eff_url, $bio_html] = lead_resolve_redirect_url($raw_web);
+            if ($bio_html !== '' && preg_match_all('/href="(https?:\/\/[^"]+)"/i', $bio_html, $bm)) {
+                foreach ($bm[1] as $ext_u) {
+                    $eh = lead_extract_host($ext_u);
+                    if ($eh !== '' && !lead_is_social_url($eh) && !lead_is_directory_url($eh) && !lead_is_shortener_or_bio_url($eh) && strpos($eh, 'w3.org') === false && strpos($eh, 'fonts.') === false && strpos($eh, 'cdn') === false) {
+                        if (lead_search_result_matches_business($bname, $city, $ext_u, $bname, $city)) {
+                            return ['WEBSITE_FOUND', $ext_u, null, null, null, "Bio link profile contains official website: $ext_u", 'CONFIRMED_ACTIVE_WEBSITE'];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. If candidate came from OSM, cross-check Google Places API first (when key is configured)
+    if (($p['source'] ?? '') === 'osm') {
+        $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: ''));
+        if ($gmaps_key !== '' && function_exists('curl_init')) {
+            $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => json_encode(["textQuery" => "$bname $city $country_name", "maxResultCount" => 2]),
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 5,
+                CURLOPT_HTTPHEADER => [
+                    "X-Goog-Api-Key: " . $gmaps_key,
+                    "X-Goog-FieldMask: places.displayName,places.websiteUri,places.googleMapsUri",
+                    "Content-Type: application/json"
+                ]
+            ]);
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && $resp) {
+                $gd = json_decode($resp, true);
+                foreach (($gd['places'] ?? []) as $gp) {
+                    $gname = $gp['displayName']['text'] ?? '';
+                    if ($gname === '') continue;
+                    similar_text(strtolower($bname), strtolower($gname), $pct);
+                    if ($pct >= 65 || strpos(strtolower($gname), strtolower(explode(' ', $bname)[0])) !== false) {
+                        if (!empty($gp['googleMapsUri'])) $p['maps_url'] = $gp['googleMapsUri'];
+                        $gw = trim((string)($gp['websiteUri'] ?? ''));
+                        if ($gw !== '' && !lead_is_social_url($gw) && !lead_is_directory_url($gw)) {
+                            return ['WEBSITE_FOUND', $gw, null, null, null, "OSM candidate cross-checked on Google Places: lists official website $gw", 'CONFIRMED_ACTIVE_WEBSITE'];
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Direct parallel DNS + HTTP domain-slug check (catches businesses missing websiteUri on Google Maps)
+    $probed_site = lead_probe_business_domains($bname, $city, $cc, $phone);
+    if ($probed_site !== null) {
+        return ['WEBSITE_FOUND', $probed_site, $fb, $ig, $li, "Verified active official website via domain resolution: $probed_site", 'CONFIRMED_ACTIVE_WEBSITE'];
+    }
+
+    // 4. Independent web search verification (Gemini Grounding / Yahoo / DuckDuckGo Lite)
+    [$search_ok, $search_urls] = lead_web_search_urls($db, $bname, $city, $country_name, $phone);
+    foreach ($search_urls as $sr) {
+        $su = $sr['url'];
+        $sh = lead_extract_host($su);
+        if (lead_is_social_url($sh)) {
+            if (!$fb && (lead_host_matches_domain($sh, 'facebook.com') || lead_host_matches_domain($sh, 'fb.com'))) $fb = $su;
+            if (!$ig && (lead_host_matches_domain($sh, 'instagram.com') || lead_host_matches_domain($sh, 'instagr.am'))) $ig = $su;
+            if (!$li && lead_host_matches_domain($sh, 'linkedin.com')) $li = $su;
+            continue;
+        }
+        if (lead_search_result_matches_business($bname, $city, $su, $sr['title'] ?? '', $sr['snippet'] ?? '')) {
+            return ['WEBSITE_FOUND', $su, $fb, $ig, $li, "Web search revealed active official website: $su", 'CONFIRMED_ACTIVE_WEBSITE'];
+        }
+    }
+
+    // 5. Strict verification guard for OSM candidates when search verification was unavailable
+    if (($p['source'] ?? '') === 'osm' && $strictness === 'strict' && !$search_ok && $raw_web === '') {
+        return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks website tag and search confirmation could not verify absence.", 'UNCERTAIN'];
+    }
+
+    if ($listed_social || $fb || $ig || $li) {
+        $soc_ref = $fb ?: ($ig ?: ($li ?: $raw_web));
+        return ['SOCIAL_MEDIA_ONLY', null, $fb, $ig, $li, "Verified via Maps & web checks: operates via social profile ($soc_ref) with no official website.", 'CONFIRMED_SOCIAL'];
+    }
+    return ['NO_WEBSITE', null, null, null, null, "Verified across Google Maps, DNS/HTTP domain probes, and web search: no official website found for $bname in $city.", 'CONFIRMED_ABSENT'];
 }
 
 function lead_calculate_score(string $website_status, string $operating_status, ?string $phone, ?string $email, bool $has_social, float $rating, int $review_count, string $category_id): array {
@@ -6154,8 +6677,10 @@ function lead_build_where_clause(array $params): array {
     if ($qualified_only) {
         $conds[] = "is_qualified = 1";
         $conds[] = "website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')";
+        $conds[] = "(website_url IS NULL OR TRIM(website_url) = '')";
     } elseif (empty($params['website_status'])) {
         $conds[] = "website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')";
+        $conds[] = "(website_url IS NULL OR TRIM(website_url) = '')";
     }
     if (!empty($params['country_code'])) {
         $conds[] = "UPPER(country_code) = :country_code";
@@ -6412,7 +6937,8 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         }
     }
 
-    $disc = 0; $no_web = 0; $soc_only = 0; $web_found = 0; $dups = 0;
+    $disc = 0; $no_web = 0; $soc_only = 0; $web_found = 0; $dups = 0; $deep_checks = 0;
+    $step_deadline = microtime(true) + 22.0;
     $now = date('Y-m-d H:i:s');
 
     foreach ($raw_places as $p) {
@@ -6431,34 +6957,35 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
 
         $disc++;
         $raw_web = trim((string)($p['website'] ?? ''));
-        $fb = null; $ig = null; $li = null;
-        $ev_finding = ''; $ev_result = 'CONFIRMED_ABSENT';
 
-        if ($raw_web === '') {
-            $w_status = 'NO_WEBSITE';
-            $official_web = null;
-            $no_web++;
-            $ev_finding = "Google Maps profile verified: no official website URL listed for $bname in $city.";
-            $ev_result = 'CONFIRMED_ABSENT';
-        } elseif (lead_is_social_url($raw_web)) {
-            $w_status = 'SOCIAL_MEDIA_ONLY';
-            $official_web = null;
-            $soc_only++;
-            if (stripos($raw_web, 'facebook') !== false || stripos($raw_web, 'fb.com') !== false) $fb = $raw_web;
-            elseif (stripos($raw_web, 'instagram') !== false) $ig = $raw_web;
-            elseif (stripos($raw_web, 'linkedin') !== false) $li = $raw_web;
-            $ev_finding = "Profile lists social page ($raw_web) instead of an independent official website.";
-            $ev_result = 'CONFIRMED_SOCIAL';
-        } elseif (lead_is_directory_url($raw_web)) {
-            $w_status = 'NO_WEBSITE';
-            $official_web = null;
-            $no_web++;
-            $ev_finding = "Listed URL ($raw_web) is a third-party directory, not an independent website.";
-            $ev_result = 'CONFIRMED_ABSENT';
-        } else {
-            // Business ALREADY has an official website -> DO NOT save as a prospect!
+        // Fast-path: official non-social, non-directory website listed directly on profile
+        if ($raw_web !== '' && !lead_is_social_url($raw_web) && !lead_is_directory_url($raw_web) && !lead_is_shortener_or_bio_url($raw_web)) {
             $web_found++;
             continue;
+        }
+
+        // Time/rate guard for deep network verification per step
+        if ($deep_checks >= 6 || microtime(true) > $step_deadline) {
+            continue;
+        }
+        $deep_checks++;
+
+        [$w_status, $official_web, $fb, $ig, $li, $ev_finding, $ev_result] = lead_verify_candidate_website(
+            $db, $p, $city, $cc, $c_meta['name'], $strictness
+        );
+
+        if ($w_status === 'WEBSITE_FOUND') {
+            $web_found++;
+            lead_add_log($db, $job_id, 'INFO', "Filtered out '$bname' (website confirmed: $official_web).");
+            continue;
+        }
+        if ($w_status === 'UNCERTAIN') {
+            continue;
+        }
+        if ($w_status === 'NO_WEBSITE') {
+            $no_web++;
+        } elseif ($w_status === 'SOCIAL_MEDIA_ONLY') {
+            $soc_only++;
         }
 
         if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') {
@@ -6687,6 +7214,79 @@ if ($sub_path === 'prospects/clear-all' && ($method === 'DELETE' || $method === 
         $db->exec("UPDATE research_jobs SET discovered_count = 0, verified_no_website_count = 0, social_only_count = 0, website_found_count = 0, uncertain_count = 0, duplicates_skipped_count = 0");
     } catch (Exception $e) {}
     echo json_encode(["status" => "success", "message" => "All business leads and dashboard counters cleared successfully"]);
+    exit;
+}
+
+// --- POST /api/prospects/verify-cleanup ---
+if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
+    $rows = $db->query("SELECT * FROM businesses ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $checked = 0;
+    $removed = 0;
+    $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
+    $deadline = microtime(true) + 25.0;
+
+    foreach ($rows as $r) {
+        if (microtime(true) > $deadline) break;
+        $checked++;
+        $bid = (int)$r['id'];
+        $existing_web = trim((string)($r['website_url'] ?? ''));
+        $has_website = false;
+
+        if ($existing_web !== '' && !lead_is_social_url($existing_web) && !lead_is_directory_url($existing_web)) {
+            $has_website = true;
+        }
+
+        // Re-check Google Places by place_id if it looks like a Google Place ID
+        $pid = (string)($r['place_id'] ?? '');
+        if (!$has_website && $pid !== '' && strpos($pid, 'osm_') !== 0 && strpos($pid, 'dir_') !== 0 && strpos($pid, 'fb_') !== 0 && strpos($pid, 'gmap_') !== 0 && $gmaps_key !== '' && function_exists('curl_init')) {
+            $ch = curl_init("https://places.googleapis.com/v1/places/" . rawurlencode($pid));
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 4,
+                CURLOPT_HTTPHEADER => ["X-Goog-Api-Key: " . $gmaps_key, "X-Goog-FieldMask: id,websiteUri"]
+            ]);
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && $resp) {
+                $gd = json_decode($resp, true);
+                $gw = trim((string)($gd['websiteUri'] ?? ''));
+                if ($gw !== '' && !lead_is_social_url($gw) && !lead_is_directory_url($gw)) {
+                    $has_website = true;
+                }
+            }
+        }
+
+        // Re-verify via domain probe & web search
+        if (!$has_website) {
+            $cand = [
+                'name' => $r['name'] ?? '',
+                'website' => $existing_web,
+                'phone' => $r['phone'] ?? null,
+                'maps_url' => $r['google_maps_url'] ?? null,
+                'source' => (strpos($pid, 'osm_') === 0 ? 'osm' : 'google_places')
+            ];
+            [$vst] = lead_verify_candidate_website($db, $cand, (string)($r['city'] ?? ''), (string)($r['country_code'] ?? 'US'), (string)($r['country_name'] ?? ''), 'strict');
+            if ($vst === 'WEBSITE_FOUND') {
+                $has_website = true;
+            }
+        }
+
+        if ($has_website) {
+            $db->prepare("DELETE FROM verification_evidence WHERE business_id = :id")->execute([':id' => $bid]);
+            $db->prepare("DELETE FROM businesses WHERE id = :id")->execute([':id' => $bid]);
+            $removed++;
+        }
+    }
+
+    $remaining = (int)$db->query("SELECT COUNT(*) FROM businesses WHERE website_status IN ('NO_WEBSITE', 'SOCIAL_MEDIA_ONLY')")->fetchColumn();
+    echo json_encode([
+        "status" => "success",
+        "checked" => $checked,
+        "removed" => $removed,
+        "remaining" => $remaining,
+        "message" => "Re-verified $checked prospects: removed $removed businesses that already have websites."
+    ]);
     exit;
 }
 

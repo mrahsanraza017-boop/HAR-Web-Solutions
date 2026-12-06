@@ -130,6 +130,13 @@ export async function clearAllProspects() {
   return safeJson(res);
 }
 
+export async function verifyAndCleanProspects() {
+  const res = await fetch(`${BASE_URL}/prospects/verify-cleanup`, {
+    method: 'POST'
+  });
+  return safeJson(res);
+}
+
 export async function deleteProspect(id) {
   const res = await fetch(`${BASE_URL}/prospects/${id}`, {
     method: 'DELETE'

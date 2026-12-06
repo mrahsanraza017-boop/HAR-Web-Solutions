@@ -310,7 +310,8 @@ class AutonomousResearchAgent:
                     maps_website_field=raw.get("website_url"),
                     maps_url=raw.get("google_maps_url"),
                     known_phone=raw.get("phone"),
-                    screen_confirmed_no_web=bool(raw.get("screen_confirmed_no_web"))
+                    screen_confirmed_no_web=bool(raw.get("screen_confirmed_no_web")),
+                    discovery_source=raw.get("discovery_source", "unknown")
                 )
 
                 # Merge discovered public email & social links
