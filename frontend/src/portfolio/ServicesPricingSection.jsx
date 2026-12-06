@@ -1,40 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Globe2, 
-  Bot, 
-  Sparkles, 
-  PhoneCall, 
-  Check, 
-  Zap, 
-  Clock, 
-  ArrowRight, 
-  ShieldCheck, 
-  Server, 
-  Layers, 
-  Percent, 
+import {
+  Globe2,
+  Bot,
+  Sparkles,
+  PhoneCall,
+  Check,
+  Zap,
+  Clock,
+  ArrowRight,
+  ShieldCheck,
+  Server,
+  Layers,
+  Percent,
   Flame,
   CheckCircle2
 } from 'lucide-react';
 import { fetchPortfolioServices, calculateBundlePricing } from '../api';
 
-export default function ServicesPricingSection({ pricingData, globalData, onSelectPackage, onBookMeeting }) {
+export default function ServicesPricingSection({ onSelectPackage, onBookMeeting }) {
   const [services, setServices] = useState([]);
   const [activeCategory, setActiveCategory] = useState('web_development');
+  const [hostingCategory, setHostingCategory] = useState('hostinger'); // 'hostinger' | 'third_party'
   const [loading, setLoading] = useState(true);
-  const pricingContent = pricingData?.content || {};
 
   // Bundle Builder State
   const [selectedBundleServices, setSelectedBundleServices] = useState([
     'web_development',
     'ai_chatbots'
   ]);
+  const [bundleHosting, setBundleHosting] = useState('hostinger');
   const [bundleResult, setBundleResult] = useState(null);
   const [bundleCalculating, setBundleCalculating] = useState(false);
 
   useEffect(() => {
     fetchPortfolioServices()
       .then(data => {
-        setServices(Array.isArray(data) ? data : []);
+        setServices(data || []);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -48,18 +49,13 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
     }
     setBundleCalculating(true);
     calculateBundlePricing({
-      service_ids: selectedBundleServices
+      service_ids: selectedBundleServices,
+      hosting_selection: bundleHosting
     })
-      .then(res => {
-        if (res && Array.isArray(res.selected_services)) {
-          setBundleResult(res);
-        } else {
-          setBundleResult(null);
-        }
-      })
+      .then(res => setBundleResult(res))
       .catch(console.error)
       .finally(() => setBundleCalculating(false));
-  }, [selectedBundleServices]);
+  }, [selectedBundleServices, bundleHosting]);
 
   const toggleBundleService = (sId) => {
     if (selectedBundleServices.includes(sId)) {
@@ -70,16 +66,22 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
     }
   };
 
-  const filteredPackages = services.filter(pkg => pkg.service_id === activeCategory);
+  const filteredPackages = services.filter(pkg => {
+    if (pkg.service_id !== activeCategory) return false;
+    if (activeCategory === 'web_development') {
+      return pkg.hosting_category === hostingCategory;
+    }
+    return true;
+  });
 
   return (
     <section id="services-pricing" className="py-20 relative bg-slate-950/60 border-t border-slate-800/80">
-      
+
       {/* Background radial glow */}
       <div className="absolute top-1/2 right-1/4 w-[500px] h-[500px] bg-blue-600/10 rounded-full blur-[140px] pointer-events-none -z-10" />
-      
+
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-        
+
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-mono font-semibold">
@@ -87,75 +89,100 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
             Transparent Engineering Pricing
           </div>
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-            {pricingData?.title ? (
-              <span>{pricingData.title}</span>
-            ) : (
-              <>Enterprise Services & <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">Tailored Packages</span></>
-            )}
+            Enterprise Services & <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">Tailored Packages</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            {pricingContent.services_intro || pricingData?.subtitle || (
-              <>High-converting websites starting from <strong>$80</strong> (all plans exclude hosting fees), autonomous research swarms, sub-350ms AI chatbots, and voice AI calling receptionists.</>
-            )}
+            From affordable ultra-fast Hostinger web platforms starting at <strong>$80</strong> to bespoke third-party cloud architectures,
+            autonomous research swarms, and voice AI calling receptionists.
           </p>
         </div>
 
-        {/* Primary Service Tabs - Single Line, Increased Size, No Price Badges */}
-        <div className="w-full max-w-5xl mx-auto p-2 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-2xl backdrop-blur-xl">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            {[
-              { id: 'web_development', label: 'Website Development', icon: Globe2 },
-              { id: 'ai_chatbots', label: 'AI Chatbots', icon: Sparkles },
-              { id: 'ai_agents', label: 'Autonomous AI Agents', icon: Bot },
-              { id: 'ai_calling_agents', label: 'AI Calling Voice Agents', icon: PhoneCall }
-            ].map(tab => {
-              const Icon = tab.icon;
-              const isActive = activeCategory === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveCategory(tab.id)}
-                  className={`flex items-center justify-center gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 rounded-xl text-sm sm:text-base font-bold transition-all cursor-pointer whitespace-nowrap text-center ${
-                    isActive
-                      ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 text-white shadow-xl shadow-blue-500/30 scale-[1.02] border border-blue-400/40'
-                      : 'text-slate-300 hover:text-white bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800/80'
+        {/* Primary Service Tabs */}
+        <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto p-1.5 rounded-2xl bg-slate-900 border border-slate-800">
+          {[
+            { id: 'web_development', label: 'Website Development', icon: Globe2, badge: 'From $80' },
+            { id: 'ai_chatbots', label: 'AI Chatbots', icon: Sparkles, badge: 'From $120' },
+            { id: 'ai_agents', label: 'Autonomous AI Agents', icon: Bot, badge: 'From $180' },
+            { id: 'ai_calling_agents', label: 'AI Calling Voice Agents', icon: PhoneCall, badge: 'From $250' }
+          ].map(tab => {
+            const Icon = tab.icon;
+            const isActive = activeCategory === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveCategory(tab.id)}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
                   }`}
-                >
-                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-orange-400'}`} />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+                <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isActive ? 'bg-slate-950/20 text-white font-black' : 'bg-slate-800 text-blue-400'
+                  }`}>
+                  {tab.badge}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Transparent Pricing Notice Pill */}
-        <div className="flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs">
-            <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-            <span><strong>Transparent Pricing:</strong> {pricingContent.pricing_notice || "All website development plans exclude hosting. You maintain 100% ownership of your hosting & domain — we configure & deploy for free."}</span>
+        {/* Hosting Category Sub-Switch (Visible ONLY for Website Development) */}
+        {activeCategory === 'web_development' && (
+          <div className="text-center space-y-3">
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              Select Your Infrastructure & Hosting Category:
+            </p>
+            <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner">
+              <button
+                onClick={() => setHostingCategory('hostinger')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${hostingCategory === 'hostinger'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow-md shadow-orange-500/20'
+                  : 'text-slate-400 hover:text-white'
+                  }`}
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>1. Hostinger Hosting (Starts from $80)</span>
+                <span className="text-[10px] bg-slate-950/20 text-slate-950 px-1.5 py-0.5 rounded font-black">Best Value</span>
+              </button>
+
+              <button
+                onClick={() => setHostingCategory('third_party')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${hostingCategory === 'third_party'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20'
+                  : 'text-slate-400 hover:text-white'
+                  }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>2. Third-Party Cloud / AWS / VPS (Starts from $140)</span>
+                <span className="text-[10px] bg-slate-950/20 text-white px-1.5 py-0.5 rounded font-black">High Scale</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {hostingCategory === 'hostinger'
+                ? '⚡ Fast LiteSpeed caching, free SSL, and low maintenance overhead for local trades & contractors.'
+                : '🚀 Edge microservices, Next.js / React Jamstack, AWS EC2, and Dockerized SaaS architecture.'}
+            </p>
           </div>
-        </div>
+        )}
 
         {/* Packages Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {filteredPackages.map((pkg) => (
             <div
               key={pkg.id}
-              className={`relative rounded-3xl p-6 transition-all duration-300 flex flex-col justify-between ${
-                pkg.is_popular
-                  ? 'bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border-2 border-blue-500/60 shadow-2xl shadow-blue-500/15 transform lg:-translate-y-2'
-                  : 'bg-slate-900/80 border border-slate-800 hover:border-slate-700'
-              }`}
+              className={`relative rounded-3xl p-6 transition-all duration-300 flex flex-col justify-between ${pkg.is_popular
+                ? 'bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border-2 border-blue-500/60 shadow-2xl shadow-blue-500/15 transform lg:-translate-y-2'
+                : 'bg-slate-900/80 border border-slate-800 hover:border-slate-700'
+                }`}
             >
               {/* Badge */}
               {pkg.badge && (
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                  <span className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border shadow-sm ${
-                    pkg.is_popular
-                      ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 border-orange-300'
-                      : 'bg-slate-800 text-slate-300 border-slate-700'
-                  }`}>
+                  <span className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border shadow-sm ${pkg.is_popular
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 border-orange-300'
+                    : 'bg-slate-800 text-slate-300 border-slate-700'
+                    }`}>
                     {pkg.badge}
                   </span>
                 </div>
@@ -188,7 +215,7 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
 
                 {/* Features List */}
                 <ul className="space-y-2.5 pt-3 border-t border-slate-800/80 text-xs text-slate-300">
-                  {(Array.isArray(pkg.features) ? pkg.features : []).map((feat, idx) => (
+                  {pkg.features.map((feat, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <Check className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
                       <span className="leading-tight">{feat}</span>
@@ -201,11 +228,10 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
               <div className="pt-6">
                 <button
                   onClick={() => onSelectPackage && onSelectPackage(pkg)}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs tracking-wide transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                    pkg.is_popular
-                      ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 text-white font-black shadow-lg shadow-blue-500/25 hover:opacity-95'
-                      : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
-                  }`}
+                  className={`w-full py-2.5 rounded-xl font-bold text-xs tracking-wide transition-all cursor-pointer flex items-center justify-center gap-1.5 ${pkg.is_popular
+                    ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 text-white font-black shadow-lg shadow-blue-500/25 hover:opacity-95'
+                    : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+                    }`}
                 >
                   <span>Select Plan</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -220,7 +246,7 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
         {/* COMBINATION BUNDLE BUILDER WITH 10%, 15%, 25% DISCOUNTS */}
         {/* ------------------------------------------------------------------ */}
         <div id="bundle-builder" className="p-8 sm:p-10 rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-blue-500/30 shadow-2xl relative overflow-hidden space-y-8">
-          
+
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-300 text-xs font-mono font-bold">
@@ -231,21 +257,45 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
                 Configure Your Multi-Service Bundle & Save
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-xl">
-                Combine services to unlock instant tier discounts: 
-                <strong className="text-blue-400"> 2 Services = 10% OFF</strong>, 
-                <strong className="text-indigo-400"> 3 Services = 15% OFF</strong>, 
+                Combine services to unlock instant tier discounts:
+                <strong className="text-blue-400"> 2 Services = 10% OFF</strong>,
+                <strong className="text-indigo-400"> 3 Services = 15% OFF</strong>,
                 <strong className="text-orange-400"> 4 Services = 25% OFF</strong>!
               </p>
+            </div>
+
+            {/* Hosting Preference for Bundle */}
+            <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 text-xs">
+              <span className="text-slate-400 text-[11px] px-2 font-medium">Hosting Base:</span>
+              <button
+                onClick={() => setBundleHosting('hostinger')}
+                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${bundleHosting === 'hostinger'
+                  ? 'bg-orange-500 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+                  }`}
+              >
+                Hostinger ($80+)
+              </button>
+              <button
+                onClick={() => setBundleHosting('third_party')}
+                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${bundleHosting === 'third_party'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+                  }`}
+              >
+                Third-Party ($140+)
+              </button>
             </div>
           </div>
 
           {/* Service Selector Chips */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { id: 'web_development', name: 'Website Development', desc: 'From $80 (Excl. Hosting)', icon: Globe2 },
+              { id: 'web_development', name: 'Website Development', desc: 'Hostinger or Cloud Edge', icon: Globe2 },
+              { id: 'ai_chatbots', name: 'AI Chatbots', desc: 'Groq LLaMA 3.3 Sales Closer', icon: Sparkles },
               { id: 'ai_chatbots', name: 'AI Chatbots', desc: 'Real-Time AI Sales Closer', icon: Sparkles },
               { id: 'ai_agents', name: 'Autonomous AI Agents', desc: 'Lead Generation & Automation', icon: Bot },
-              { id: 'ai_calling_agents', label: 'AI Calling Voice Agents', name: 'AI Calling Voice Agents', desc: '24/7 Phone Receptionist', icon: PhoneCall }
+              { id: 'ai_calling_agents', name: 'AI Calling Voice Agents', desc: '24/7 Phone Receptionist', icon: PhoneCall }
             ].map(svc => {
               const Icon = svc.icon;
               const isSelected = selectedBundleServices.includes(svc.id);
@@ -253,11 +303,10 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
                 <div
                   key={svc.id}
                   onClick={() => toggleBundleService(svc.id)}
-                  className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between ${
-                    isSelected
-                      ? 'bg-blue-950/30 border-blue-500 shadow-md shadow-blue-500/20'
-                      : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                  }`}
+                  className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between ${isSelected
+                    ? 'bg-blue-950/30 border-blue-500 shadow-md shadow-blue-500/20'
+                    : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                    }`}
                 >
                   <div className="flex items-center gap-3">
                     <div className={`p-2.5 rounded-xl ${isSelected ? 'bg-blue-500/20 text-blue-300' : 'bg-slate-900 text-slate-400'}`}>
@@ -268,9 +317,8 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
                       <p className="text-[10px] text-slate-400">{svc.desc}</p>
                     </div>
                   </div>
-                  <div className={`w-5 h-5 rounded-lg flex items-center justify-center border ${
-                    isSelected ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700'
-                  }`}>
+                  <div className={`w-5 h-5 rounded-lg flex items-center justify-center border ${isSelected ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700'
+                    }`}>
                     {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                   </div>
                 </div>
@@ -281,7 +329,7 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
           {/* Bundle Summary & Calculation Box */}
           {bundleResult && (
             <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              
+
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
                   <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-orange-500/15 text-orange-400 border border-orange-500/30 flex items-center gap-1.5">
@@ -293,7 +341,7 @@ export default function ServicesPricingSection({ pricingData, globalData, onSele
                   </span>
                 </div>
                 <p className="text-xs text-slate-300">
-                  Included: {(bundleResult.selected_services || []).map(s => s.service_name).join(' + ')}
+                  Included: {bundleResult.selected_services.map(s => s.service_name).join(' + ')}
                 </p>
               </div>
 

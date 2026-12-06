@@ -57,6 +57,7 @@ app.include_router(webhooks_router)
 app.include_router(webhooks_router, prefix=settings.API_V1_PREFIX)
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
+@app.get(f"{settings.API_V1_PREFIX}/health", response_model=HealthResponse, tags=["Health"])
 async def health_check():
     """System health check and database connectivity probe."""
     db_ok = False

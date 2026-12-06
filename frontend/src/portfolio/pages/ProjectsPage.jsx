@@ -1,22 +1,66 @@
 import React from 'react';
-import { 
-  Briefcase, 
-  ChevronRight, 
-  Play, 
-  ExternalLink, 
-  CheckCircle2, 
+import {
+  Briefcase,
+  ChevronRight,
+  Play,
+  ExternalLink,
+  CheckCircle2,
   Calendar,
   Sparkles,
   ArrowRight
 } from 'lucide-react';
 import ProjectsShowcase from '../ProjectsShowcase';
 
-export default function ProjectsPage({ pageData, globalData, onNavigate }) {
+export default function ProjectsPage({ onNavigate }) {
   return (
     <div className="space-y-16 pb-20">
-      
-      {/* 1. Interactive Projects Showcase & Embedded Video Player */}
-      <ProjectsShowcase projectsData={pageData} globalData={globalData} />
+
+      {/* 1. Page Header & Breadcrumbs */}
+      <section className="relative pt-12 pb-8 overflow-hidden">
+        <div className="absolute inset-0 -z-20 overflow-hidden pointer-events-none">
+          <img
+            src="/hero-bg.jpg"
+            alt="Projects Ambient Background"
+            className="w-full h-full object-cover object-center opacity-25 mix-blend-screen scale-105"
+            onError={(e) => {
+              e.target.onerror = null;
+              e.target.src = '/src/assets/hero-bg.jpg';
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/60 via-slate-950/90 to-slate-950" />
+        </div>
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-950/30 via-slate-950 to-slate-950" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+
+          {/* Breadcrumb */}
+          <nav className="flex items-center gap-2 text-xs text-slate-400 mb-4">
+            <button onClick={() => onNavigate('home')} className="hover:text-blue-300 transition-colors">
+              Home
+            </button>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+            <span className="text-blue-400 font-semibold">Projects & Case Studies</span>
+          </nav>
+
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-semibold uppercase tracking-wider mb-4">
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>Production Deployments & Live Demos</span>
+            </div>
+            <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">
+              Engineering Case Studies & <br />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">
+                Interactive Video Walkthroughs
+              </span>
+            </h1>
+            <p className="text-sm text-slate-300 mt-4 leading-relaxed">
+              Explore real-world client platforms built by HAR Web Solutions across high-converting websites, autonomous multi-agent pipelines, ultra-fast AI chatbots, and conversational AI voice receptionists.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Interactive Projects Showcase & Embedded Video Player */}
+      <ProjectsShowcase />
 
       {/* 3. Engineering Standards Callout */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

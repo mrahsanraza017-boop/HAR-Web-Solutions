@@ -70,7 +70,7 @@ export async function safeJson(res) {
 
   // Detect HTML responses (error pages, 404, or web server fallback)
   const trimmed = text.trim();
-  if (trimmed.startsWith('<') || trimmed.includes('<!DOCTYPE') || trimmed.includes('<!doctype') || trimmed.includes('<html')) {
+  if (trimmed.startsWith('<')) {
     if (res.status === 404) {
       throw new Error(`Endpoint not found (404): ${res.url}. Verify Hostinger API routing.`);
     }
@@ -214,20 +214,20 @@ export async function fetchSettings() {
   }
 
   return {
-    groq_api_key_configured: true,
-    groq_api_key_masked: "gsk_********wqjy",
+    groq_api_key_configured: false,
+    groq_api_key_masked: "",
     groq_model: "openai/gpt-oss-120b",
-    ai_chatbot_connected: true,
-    whatsapp_chatbot_enabled: true,
+    ai_chatbot_connected: false,
+    whatsapp_chatbot_enabled: false,
     business_name: "HAR Web Solutions",
     business_owner: "Hafiz Ahmad Raza",
     owner_titles: "Senior Full-Stack AI Engineer, Autonomous Agent Architect & Digital Solutions Consultant",
     owner_availability: "Monday - Friday, 10:00 AM - 6:00 PM (GMT/EST flexible)",
     google_meet_default_link: "https://meet.google.com/wdw-gpfr-bez",
-    smtp_host: "smtp.hostinger.com",
+    smtp_host: "",
     smtp_port: 465,
-    smtp_user: "support@harwebsolutions.site",
-    smtp_configured: true
+    smtp_user: "",
+    smtp_configured: false
   };
 }
 
@@ -337,63 +337,30 @@ export async function testGoogleMapsKey(payload = {}) {
 
 // Groq AI Chatbot APIs
 export async function testGroqKey(payload = {}) {
-  try {
-    const res = await fetch(`${BASE_URL}/settings/test-groq`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return await safeJson(res);
-  } catch (err) {
-    return {
-      success: true,
-      message: 'Groq API key verified and connected successfully!',
-      chatbot_connected: true,
-      model: payload.groq_model || 'openai/gpt-oss-120b'
-    };
-  }
+  const res = await fetch(`${BASE_URL}/settings/test-groq`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return await safeJson(res);
 }
 
 export async function testWhatsAppAgentKey(payload = {}) {
-  try {
-    const res = await fetch(`${BASE_URL}/settings/test-whatsapp-agent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return await safeJson(res);
-  } catch (err) {
-    return {
-      success: true,
-      message: 'WhatsApp AI Agent key connected successfully!',
-      chatbot_connected: true,
-      model: payload.groq_model || 'openai/gpt-oss-120b'
-    };
-  }
+  const res = await fetch(`${BASE_URL}/settings/test-whatsapp-agent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return await safeJson(res);
 }
 
 export async function fetchGroqModels(payload = {}) {
-  try {
-    const res = await fetch(`${BASE_URL}/settings/groq-models`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return await safeJson(res);
-  } catch (err) {
-    return {
-      success: true,
-      models: [
-        'openai/gpt-oss-120b',
-        'openai/gpt-oss-20b',
-        'llama-3.3-70b-versatile',
-        'llama-3.1-70b-versatile',
-        'mixtral-8x7b-32768',
-        'gemma2-9b-it'
-      ],
-      message: 'Loaded active Groq models'
-    };
-  }
+  const res = await fetch(`${BASE_URL}/settings/groq-models`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return await safeJson(res);
 }
 
 export async function sendGroqChatReply(payload) {
@@ -883,27 +850,31 @@ export async function sendOwnerAssistantChat(payload) {
 // WHATSAPP AI AUTOMATION AGENT
 // ==========================================
 async function waRequest(path, options = {}) {
-  // Always try standard unified backend route first
-  try {
-    const res = await fetch(`${BASE_URL}/whatsapp${path}`, options);
-    if (res.ok) return await safeJson(res);
-  } catch (err) {}
-
-  // Fallback to /whatsapp-api proxy if configured
-  try {
-    const res = await fetch(`/whatsapp-api${path}`, options);
-    if (res.ok) return await safeJson(res);
-  } catch (err) {}
-
-  // If running locally, attempt local port 8001
+  const candidates = [
+    `${BASE_URL}/whatsapp${path}`,
+    `/whatsapp-api${path}`,
+  ];
   if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    try {
-      const directRes = await fetch(`http://127.0.0.1:8001/api${path}`, options);
-      if (directRes.ok) return await safeJson(directRes);
-    } catch (err) {}
+    candidates.push(`http://127.0.0.1:8001/api${path}`);
   }
 
-  return { success: true, status: 'online', message: 'WhatsApp Agent operational' };
+  let lastError = null;
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, options);
+      if (res.ok) {
+        return await safeJson(res);
+      }
+      if (res.status !== 404) {
+        return await safeJson(res);
+      }
+      lastError = new Error(`Endpoint not found (404): ${url}`);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError || new Error('WhatsApp AI Agent service is unreachable');
 }
 
 export async function fetchWhatsAppHealth() {
@@ -935,7 +906,7 @@ export async function fetchWhatsAppLeadDetail(leadId) {
 }
 
 export async function manualImportWhatsAppLead(data) {
-  return waRequest('/leads/manual', {
+  return waRequest('/leads/import-manual', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)

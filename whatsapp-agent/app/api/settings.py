@@ -38,7 +38,7 @@ async def get_agent_settings():
         version=settings.VERSION,
         port=settings.PORT,
         default_provider=settings.DEFAULT_WHATSAPP_PROVIDER,
-        auto_import_leads=settings.AUTO_IMPORT_QUALIFIED_LEADS,
+        auto_import_leads=settings.AUTO_IMPORT_LEADS,
         auto_generate_pitch=settings.AUTO_GENERATE_PITCH,
         require_manual_approval=settings.REQUIRE_MANUAL_APPROVAL,
         auto_send_messages=settings.AUTO_SEND_MESSAGES,
@@ -61,7 +61,7 @@ async def update_agent_settings(payload: AgentSettingsUpdate):
             raise HTTPException(status_code=400, detail="Provider must be 'direct_wame' or 'meta_cloud_api'.")
         settings.DEFAULT_WHATSAPP_PROVIDER = payload.default_provider
     if payload.auto_import_leads is not None:
-        settings.AUTO_IMPORT_QUALIFIED_LEADS = payload.auto_import_leads
+        settings.AUTO_IMPORT_LEADS = payload.auto_import_leads
     if payload.auto_generate_pitch is not None:
         settings.AUTO_GENERATE_PITCH = payload.auto_generate_pitch
     if payload.require_manual_approval is not None:

@@ -47,8 +47,8 @@ export default function WhatsAppFollowups() {
 
   const loadLeadsForDropdown = async () => {
     try {
-      const res = await fetchWhatsAppLeads({ limit: 50 });
-      const safeLeads = Array.isArray(res?.leads) ? res.leads : [];
+      const res = await fetchWhatsAppLeads({ page_size: 50 });
+      const safeLeads = Array.isArray(res?.items) ? res.items : (Array.isArray(res?.leads) ? res.leads : []);
       setLeads(safeLeads);
       if (safeLeads.length > 0 && !form.lead_id) {
         setForm(f => ({ ...f, lead_id: safeLeads[0].id }));

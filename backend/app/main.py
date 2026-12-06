@@ -1,4 +1,5 @@
 import os
+import json
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -133,6 +134,7 @@ if os.path.exists(frontend_dist):
     @app.get("/portal", include_in_schema=False)
     @app.get("/book", include_in_schema=False)
     @app.get("/contact", include_in_schema=False)
+    @app.get("/terms", include_in_schema=False)
     async def serve_spa_routes():
         index_path = os.path.join(frontend_dist, "index.html")
         if os.path.exists(index_path):

@@ -76,7 +76,7 @@ INITIAL_PAGE_CONTENTS = {
             "phone": "+92 300 0000000",
             "address": "Lahore, Pakistan (Serving Clients Globally across US, UK, Canada, UAE, Europe)",
             "working_hours": "Monday - Saturday: 9:00 AM - 10:00 PM (PKT / UTC+5)",
-            "google_meet_link": "http://meet.google.com/wdw-gpfr-bez"
+            "google_meet_link": "https://meet.google.com/wdw-gpfr-bez"
         }
     },
     "global": {

@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  Layers, 
-  Zap, 
-  Bot, 
-  PhoneCall, 
-  Globe, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Star, 
-  Server, 
-  TrendingUp, 
+import {
+  Sparkles,
+  ArrowRight,
+  Layers,
+  Zap,
+  Bot,
+  PhoneCall,
+  Globe,
+  CheckCircle2,
+  ShieldCheck,
+  Star,
+  Server,
+  TrendingUp,
   Calendar,
   Play,
   Award,
@@ -20,28 +20,25 @@ import {
 import ServicesHeroSection from '../ServicesHeroSection';
 import { fetchPortfolioServices, fetchPortfolioProjects, fetchPortfolioReviews } from '../../api';
 
-export default function HomePage({ pageData, globalData, onNavigate, onSelectPackage }) {
+export default function HomePage({ onNavigate, onSelectPackage }) {
   const [featuredProjects, setFeaturedProjects] = useState([]);
   const [featuredReviews, setFeaturedReviews] = useState([]);
-  const content = pageData?.content || {};
 
   useEffect(() => {
     fetchPortfolioProjects().then(data => {
       setFeaturedProjects((data || []).slice(0, 3));
-    }).catch(() => {});
+    }).catch(() => { });
 
     fetchPortfolioReviews().then(data => {
       setFeaturedReviews((data || []).slice(0, 3));
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   return (
     <div className="space-y-24 pb-20">
-      
+
       {/* 1. Services Showcase Hero Section with Background Image */}
       <ServicesHeroSection
-        heroData={pageData}
-        globalData={globalData}
         onExploreServices={() => onNavigate('services')}
         onExploreBundles={() => onNavigate('services')}
         onBookMeeting={() => onNavigate('book')}
@@ -52,22 +49,20 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
         <div className="text-center max-w-3xl mx-auto mb-12">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-semibold uppercase tracking-wider mb-3">
             <Layers className="w-3.5 h-3.5" />
-            <span>{content.hero_badge || "Complete Digital Dominance"}</span>
+            <span>Complete Digital Dominance</span>
           </div>
           <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            {content.why_choose_us_headline || (
-              <>Specialized Solutions Engineered for <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">High Growth</span></>
-            )}
+            Specialized Solutions Engineered for <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">High Growth</span>
           </h2>
           <p className="text-sm text-slate-400 mt-3">
-            {content.hero_desc || "From high-converting modern websites to autonomous multi-agent systems and real-time voice intelligence."}
+            From cost-effective high-speed Hostinger web setups to autonomous multi-agent systems and real-time voice intelligence.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          
+
           {/* Pillar 1: Web Development */}
-          <div 
+          <div
             onClick={() => onNavigate('services')}
             className="group relative p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 transition-all duration-300 hover:scale-[1.02] cursor-pointer flex flex-col justify-between"
           >
@@ -75,7 +70,7 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
               <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-4 group-hover:scale-110 transition-transform">
                 <Globe className="w-6 h-6" />
               </div>
-              <span className="text-[10px] font-mono text-orange-400 uppercase tracking-wider font-bold">Starts from $80 (Excl. Hosting)</span>
+              <span className="text-[10px] font-mono text-orange-400 uppercase tracking-wider font-bold">From $80 Hostinger / $140 Cloud</span>
               <h3 className="text-lg font-bold text-white mt-1 group-hover:text-blue-300 transition-colors">
                 Website Development
               </h3>
@@ -84,21 +79,21 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
               </p>
               <div className="mt-4 space-y-1.5 text-[11px] text-slate-300">
                 <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" /> All Plans Exclude Hosting
+                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" /> Hostinger LiteSpeed Caching
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" /> Deploy to Any Host of Choice
+                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" /> Third-Party Cloud & Jamstack
                 </div>
               </div>
             </div>
             <div className="pt-6 flex items-center justify-between text-xs font-semibold text-blue-400 group-hover:text-blue-300">
-              <span>View Plans & Pricing</span>
+              <span>View 8 Plans & Pricing</span>
               <ArrowRight className="w-4 h-4 transform group-hover:translate-x-1 transition-transform" />
             </div>
           </div>
 
           {/* Pillar 2: AI Chatbots */}
-          <div 
+          <div
             onClick={() => onNavigate('services')}
             className="group relative p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-indigo-500/40 transition-all duration-300 hover:scale-[1.02] cursor-pointer flex flex-col justify-between"
           >
@@ -129,7 +124,7 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
           </div>
 
           {/* Pillar 3: AI Agents */}
-          <div 
+          <div
             onClick={() => onNavigate('services')}
             className="group relative p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-orange-500/40 transition-all duration-300 hover:scale-[1.02] cursor-pointer flex flex-col justify-between"
           >
@@ -160,7 +155,7 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
           </div>
 
           {/* Pillar 4: AI Calling Agents */}
-          <div 
+          <div
             onClick={() => onNavigate('services')}
             className="group relative p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 transition-all duration-300 hover:scale-[1.02] cursor-pointer flex flex-col justify-between"
           >
@@ -325,8 +320,8 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {featuredReviews.map((r) => (
-            <div 
-              key={r.id} 
+            <div
+              key={r.id}
               onClick={() => onNavigate('reviews')}
               className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 transition-all cursor-pointer flex flex-col justify-between"
             >
@@ -345,10 +340,10 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
                   {r.client_name?.charAt(0)}
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-white flex items-center gap-1">
+                  <h4 className="text-xs font-bold text-white flex items-center gap-1">
                     {r.client_name}
                     <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-                  </h3>
+                  </h4>
                   <p className="text-[10px] text-slate-400">{r.client_title}</p>
                 </div>
               </div>
@@ -388,24 +383,14 @@ export default function HomePage({ pageData, globalData, onNavigate, onSelectPac
             </div>
 
             <div className="lg:col-span-4 flex justify-center">
-              <div className="relative w-52 h-52 sm:w-60 sm:h-60 rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-orange-500 p-[2px] shadow-2xl shadow-blue-500/20 overflow-hidden group">
-                <img
-                  src="/founder-portrait.webp"
-                  alt="Hafiz Ahmad Raza - Founder & Chief AI Solutions Architect"
-                  width="240"
-                  height="240"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover object-top rounded-3xl transition-transform duration-500 group-hover:scale-105"
-                  onError={(e) => {
-                    e.target.onerror = null;
-                    e.target.src = '/founder-portrait.jpg';
-                  }}
-                />
-                <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent rounded-b-3xl text-center">
-                  <h3 className="text-sm font-black text-white">Hafiz Ahmad Raza</h3>
-                  <p className="text-[10px] text-blue-300 font-bold">Founder & Chief Architect</p>
-                  <span className="inline-block mt-1 text-[9px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 font-bold">
+              <div className="relative w-48 h-48 sm:w-56 sm:h-56 rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-orange-500 p-[2px] shadow-2xl shadow-blue-500/20">
+                <div className="w-full h-full bg-slate-950 rounded-3xl flex flex-col items-center justify-center p-6 text-center">
+                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-blue-500/20 to-orange-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-black text-2xl mb-3">
+                    HR
+                  </div>
+                  <h4 className="text-sm font-black text-white">Hafiz Ahmad Raza</h4>
+                  <p className="text-[10px] text-blue-300 mt-0.5 font-bold">HAR Web Solutions</p>
+                  <span className="mt-3 text-[10px] px-2.5 py-0.5 rounded-full bg-orange-500/15 text-orange-400 border border-orange-500/30 font-bold">
                     Available for Bookings
                   </span>
                 </div>

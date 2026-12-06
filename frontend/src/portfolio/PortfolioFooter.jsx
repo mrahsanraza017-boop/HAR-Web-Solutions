@@ -1,35 +1,31 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, 
-  Linkedin, 
-  Twitter, 
-  Github, 
-  Youtube, 
-  Facebook, 
-  Instagram, 
-  MessageCircle, 
-  Send, 
-  Globe, 
-  Video, 
-  Palette, 
-  BookOpen, 
-  Shield, 
-  Zap, 
-  Heart,
-  Calendar,
-  Lock
+import {
+  Sparkles,
+  Linkedin,
+  Twitter,
+  Github,
+  Youtube,
+  Facebook,
+  Instagram,
+  MessageCircle,
+  Send,
+  Globe,
+  Video,
+  Palette,
+  BookOpen,
+  Shield,
+  Zap,
+  Heart
 } from 'lucide-react';
 import { fetchPortfolioSocialLinks } from '../api';
-import harLogoFooter from '../assets/har-logo-nav.webp';
 
-export default function PortfolioFooter({ pagesData, onNavigate }) {
+export default function PortfolioFooter({ onOpenAdmin, onNavigate }) {
   const [socials, setSocials] = useState([]);
-  const globalContent = pagesData?.global?.content || {};
 
   useEffect(() => {
     fetchPortfolioSocialLinks()
       .then(data => setSocials(data || []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const renderSocialIcon = (iconName) => {
@@ -53,36 +49,26 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
   return (
     <footer className="bg-slate-950 border-t border-slate-900 pt-16 pb-12 relative overflow-hidden text-xs text-slate-400">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8">
-          
+
           {/* Brand Info (2 cols) */}
           <div className="lg:col-span-2 space-y-4">
-            <button 
-              type="button"
-              onClick={() => onNavigate('home')}
-              className="flex items-center gap-2.5 cursor-pointer group transition-transform duration-300 hover:scale-105 inline-block bg-transparent border-0 p-0"
-              aria-label={`${globalContent.business_name || 'HAR Web Solutions'} - Home`}
-              title={`${globalContent.business_name || 'HAR Web Solutions'} - Home`}
-            >
+            <div className="flex items-center gap-2.5">
               <img
-                src={harLogoFooter}
-                alt={`${globalContent.business_name || 'HAR Web Solutions'} Logo`}
-                width="186"
-                height="48"
-                loading="lazy"
-                decoding="async"
-                className="h-11 sm:h-12 w-auto object-contain drop-shadow-[0_2px_16px_rgba(37,99,235,0.35)]"
+                src="/har-logo.png"
+                alt="HAR Web Solutions Logo"
+                className="h-10 w-auto object-contain drop-shadow-[0_4px_16px_rgba(37,99,235,0.25)]"
+                onError={(e) => {
+                  e.target.onerror = null;
+                  e.target.src = '/src/assets/har-logo.png';
+                }}
               />
-            </button>
+            </div>
 
             <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
-              {globalContent.footer_tagline || (
-                <>
-                  Bespoke digital architecture firm founded and directed by <strong>{globalContent.founder_name || 'Hafiz Ahmad Raza'}</strong>. 
-                  Engineering high-converting websites, autonomous AI agents, multi-channel chatbots, and conversational voice systems.
-                </>
-              )}
+              Bespoke digital architecture firm founded and directed by <strong>Hafiz Ahmad Raza</strong>.
+              Engineering high-converting websites, autonomous AI agents, multi-channel chatbots, and conversational voice systems.
             </p>
 
             {/* Social Links (Auto-detected logos) */}
@@ -104,16 +90,16 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
 
           {/* Column: Core Services */}
           <div className="space-y-3">
-            <h2 className="text-xs font-bold text-white uppercase tracking-wider">Services</h2>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Services</h4>
             <ul className="space-y-2 text-xs">
               <li>
                 <button onClick={() => onNavigate('services')} className="hover:text-blue-300 cursor-pointer">
-                  Website Development ($80+)
+                  Hostinger Web Plans ($80+)
                 </button>
               </li>
               <li>
                 <button onClick={() => onNavigate('services')} className="hover:text-blue-300 cursor-pointer">
-                  AI Chatbots ($120+)
+                  Third-Party Cloud ($140+)
                 </button>
               </li>
               <li>
@@ -123,11 +109,7 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
               </li>
               <li>
                 <button onClick={() => onNavigate('services')} className="hover:text-blue-300 cursor-pointer">
-                  AI Chatbots
-                </button>
-              </li>
-              <li>
-                <button onClick={() => onNavigate('services')} className="hover:text-blue-300 cursor-pointer">
+                  Groq AI Sales Chatbots
                   AI Calling Voice Systems
                 </button>
               </li>
@@ -141,34 +123,33 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
 
           {/* Column: Exploration */}
           <div className="space-y-3">
-            <h2 className="text-xs font-bold text-white uppercase tracking-wider">Quick Navigation</h2>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Quick Navigation</h4>
             <ul className="space-y-2 text-xs">
-              <li><a href="/projects" onClick={(e) => { e.preventDefault(); onNavigate('projects'); }} className="hover:text-blue-300 cursor-pointer">Projects &amp; Video Demos</a></li>
-              <li><a href="/reviews" onClick={(e) => { e.preventDefault(); onNavigate('reviews'); }} className="hover:text-blue-300 cursor-pointer">Client Testimonials</a></li>
-              <li><a href="/about" onClick={(e) => { e.preventDefault(); onNavigate('about'); }} className="hover:text-blue-300 cursor-pointer">About Hafiz Ahmad Raza</a></li>
-              <li><a href="/portal" onClick={(e) => { e.preventDefault(); onNavigate('portal'); }} className="hover:text-blue-300 cursor-pointer">Client Portal Login</a></li>
-              <li><a href="/contact" onClick={(e) => { e.preventDefault(); onNavigate('contact'); }} className="hover:text-blue-300 cursor-pointer">Contact Us</a></li>
-              <li><a href="/terms" onClick={(e) => { e.preventDefault(); onNavigate('terms'); }} className="hover:text-blue-300 cursor-pointer">Terms &amp; Privacy</a></li>
-              <li><a href="/book" onClick={(e) => { e.preventDefault(); onNavigate('book'); }} className="text-orange-400 font-semibold hover:text-orange-300 cursor-pointer">Book Strategy Call</a></li>
+              <li><button onClick={() => onNavigate('projects')} className="hover:text-blue-300 cursor-pointer">Projects & Video Demos</button></li>
+              <li><button onClick={() => onNavigate('reviews')} className="hover:text-blue-300 cursor-pointer">Client Testimonials</button></li>
+              <li><button onClick={() => onNavigate('about')} className="hover:text-blue-300 cursor-pointer">About Hafiz Ahmad Raza</button></li>
+              <li><button onClick={() => onNavigate('portal')} className="hover:text-blue-300 cursor-pointer">Client Portal Login</button></li>
+              <li><button onClick={() => onNavigate('contact')} className="hover:text-blue-300 cursor-pointer">Contact Us</button></li>
+              <li><button onClick={() => onNavigate('book')} className="text-orange-400 font-semibold hover:text-orange-300 cursor-pointer">Book Strategy Call</button></li>
             </ul>
           </div>
 
-          {/* Column: Direct Engagement */}
+          {/* Column: Control Room */}
           <div className="space-y-3">
-            <h2 className="text-xs font-bold text-white uppercase tracking-wider">Start Your Project</h2>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">System & Portal</h4>
             <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
               <span className="text-[10px] font-mono text-orange-400 block font-bold">
-                PARTNER WITH US
+                ENTERPRISE CONTROL
               </span>
               <p className="text-[11px] text-slate-400 leading-tight">
-                Ready to engineer high-converting web architectures or autonomous AI agents?
+                Manage lead research swarms, WhatsApp outreach, and website CMS in real time.
               </p>
               <button
-                onClick={() => onNavigate('book')}
-                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-xs shadow-md shadow-orange-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={onOpenAdmin}
+                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:opacity-90 text-slate-950 font-black text-xs shadow-md shadow-orange-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Calendar className="w-3.5 h-3.5 fill-slate-950" />
-                <span>Book Strategy Call</span>
+                <Zap className="w-3.5 h-3.5 fill-slate-950" />
+                <span>Admin Console</span>
               </button>
             </div>
           </div>
@@ -176,21 +157,12 @@ export default function PortfolioFooter({ pagesData, onNavigate }) {
         </div>
 
         {/* Bottom Bar */}
-        <div className="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
+        <div className="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500">
           <p>© {new Date().getFullYear()} HAR Web Solutions. All rights reserved. Business Owner: <strong>Hafiz Ahmad Raza</strong>.</p>
           <div className="flex items-center gap-4">
             <span>Enterprise SLA Guaranteed</span>
             <span>•</span>
             <span>Sub-Second Cloud Deployment</span>
-            <span>•</span>
-            <a 
-              href="/admin" 
-              className="text-slate-400 hover:text-cyan-400 transition-colors flex items-center gap-1 font-mono text-[10px]"
-              title="Restricted Administrator Gate"
-            >
-              <Lock className="w-3 h-3 text-slate-400 hover:text-cyan-400" />
-              <span>Admin</span>
-            </a>
           </div>
         </div>
 

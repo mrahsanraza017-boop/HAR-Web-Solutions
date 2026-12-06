@@ -134,6 +134,7 @@ export default function HARInteractive3DModel({ onBookMeeting }) {
     const satelliteData = [
       { name: "Web Platforms", color: 0xf97316, radius: 2.5, speed: 0.7, tilt: 0.5 },
       { name: "AI Swarms", color: 0x3b82f6, radius: 2.8, speed: -0.5, tilt: -0.6 },
+      { name: "Groq LLM", color: 0x6366f1, radius: 2.3, speed: 0.9, tilt: 1.1 },
       { name: "AI Chatbots", color: 0x6366f1, radius: 2.3, speed: 0.9, tilt: 1.1 },
       { name: "Voice AI", color: 0xf59e0b, radius: 2.6, speed: -0.8, tilt: -0.2 },
     ];
@@ -315,7 +316,7 @@ export default function HARInteractive3DModel({ onBookMeeting }) {
 
   return (
     <div className="relative w-full h-[460px] sm:h-[520px] rounded-3xl bg-slate-900/60 border border-slate-800/80 shadow-2xl backdrop-blur-xl overflow-hidden flex flex-col justify-between p-4 sm:p-6 group select-none">
-      
+
       {/* 3D Ambient Background Lights */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 bg-blue-600/20 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-6 right-6 w-56 h-56 bg-orange-500/15 rounded-full blur-[80px] pointer-events-none" />
@@ -341,15 +342,15 @@ export default function HARInteractive3DModel({ onBookMeeting }) {
       </div>
 
       {/* Three.js Canvas Container */}
-      <div 
-        ref={mountRef} 
+      <div
+        ref={mountRef}
         className="relative z-10 w-full flex-1 cursor-grab active:cursor-grabbing touch-none"
         title="Click and drag to rotate the 3D model"
       />
 
       {/* Interactive 3D Status Overlay & Services Orbit Grid */}
       <div className="relative z-10 pt-3 border-t border-slate-800/80 space-y-3">
-        
+
         {/* Interaction Hint & Core Status */}
         <div className="flex items-center justify-between text-[11px]">
           <div className="flex items-center gap-1.5 text-slate-400 font-mono">
@@ -365,13 +366,15 @@ export default function HARInteractive3DModel({ onBookMeeting }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[10px]">
           <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-orange-500/40 transition-colors">
             <span className="text-orange-400 font-bold block">Web Solutions</span>
-            <span className="text-[9px] text-slate-400">From $80 (Excl. Hosting)</span>
+            <span className="text-[9px] text-slate-400">Hostinger & Cloud</span>
           </div>
           <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-blue-500/40 transition-colors">
             <span className="text-blue-400 font-bold block">Autonomous AI</span>
             <span className="text-[9px] text-slate-400">Multi-Agent Swarms</span>
           </div>
           <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-indigo-500/40 transition-colors">
+            <span className="text-indigo-400 font-bold block">Groq AI Chatbots</span>
+            <span className="text-[9px] text-slate-400">300+ tok/s Closers</span>
             <span className="text-indigo-400 font-bold block">AI Chatbots</span>
             <span className="text-[9px] text-slate-400">Sales Closers</span>
           </div>

@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { 
-  Sparkles, 
-  Globe, 
-  Bot, 
-  Zap, 
-  PhoneCall, 
-  Layers, 
-  CheckCircle2, 
-  HelpCircle, 
-  ChevronRight, 
+import {
+  Sparkles,
+  Globe,
+  Bot,
+  Zap,
+  PhoneCall,
+  Layers,
+  CheckCircle2,
+  HelpCircle,
+  ChevronRight,
   Calendar,
   Server,
   Cpu,
@@ -16,13 +16,13 @@ import {
 } from 'lucide-react';
 import ServicesPricingSection from '../ServicesPricingSection';
 
-export default function ServicesPage({ pageData, globalData, onNavigate, onSelectPackage }) {
+export default function ServicesPage({ onNavigate, onSelectPackage }) {
   const [activeFaq, setActiveFaq] = useState(null);
 
   const faqs = [
     {
-      q: "Do your website development packages include hosting?",
-      a: "No, all website development plans (starting from $80) exclude hosting fees. This ensures you maintain 100% control and ownership of your hosting account and domain with zero recurring vendor markup. You can use any host or cloud provider of your choice (Namecheap, Cloudflare, AWS, Vercel, VPS, etc.), and our team will configure DNS, SSL, and deployment onto your server completely free of charge."
+      q: "What is the difference between Hostinger Hosting ($80+) and Third-Party Cloud ($140+)?",
+      a: "Hostinger packages ($80 - $380) utilize LiteSpeed Web Server technology, shared/cloud managed architecture, and bundled cPanel tools, which is ideal for local service contractors, businesses, and stores seeking cost-efficiency and fast delivery. Third-Party Cloud packages ($140 - $550) are engineered using headless Jamstack (Next.js/React), AWS/Vercel serverless edge nodes, Docker microservices, and dedicated cloud instances for scalable web apps requiring custom API integrations."
     },
     {
       q: "How does the Multi-Service Bundle Discount work?",
@@ -34,26 +34,127 @@ export default function ServicesPage({ pageData, globalData, onNavigate, onSelec
     },
     {
       q: "How quickly are websites and AI agents deployed?",
-      a: "Starter websites deploy in 4 business days. Business and E-Commerce platforms deploy in 5 to 7 days. AI chatbots and research agents typically deploy within 4 to 6 business days, including full knowledge base calibration and end-to-end testing."
+      a: "Starter Hostinger websites deploy in 4 business days. Cloud pro platforms deploy in 5 to 7 days. AI chatbots and research agents typically deploy within 4 to 6 business days, including full knowledge base calibration and end-to-end testing."
     },
     {
-      q: "Can I expand my website or add AI agents later?",
-      a: "Absolutely. All systems designed by Hafiz Ahmad Raza are modular. You can launch with an $80 starter website today and add an AI lead qualification chatbot, autonomous research agent, or voice calling receptionist anytime without rebuilding your core site."
+      q: "Can I upgrade my hosting or add AI agents later?",
+      a: "Absolutely. All systems designed by Hafiz Ahmad Raza are modular. You can launch with an $80 Hostinger website today and add an AI lead qualification chatbot or autonomous voice calling agent anytime without rebuilding your core site."
     }
   ];
 
   return (
     <div className="space-y-16 pb-20">
-      
-      {/* 1. Interactive Services & Pricing Grid (With Bundle Configurator) */}
+
+      {/* 1. Page Header & Breadcrumbs */}
+      <section className="relative pt-12 pb-8 overflow-hidden">
+        <div className="absolute inset-0 -z-20 overflow-hidden pointer-events-none">
+          <img
+            src="/hero-bg.jpg"
+            alt="Services Ambient Background"
+            className="w-full h-full object-cover object-center opacity-25 mix-blend-screen scale-105"
+            onError={(e) => {
+              e.target.onerror = null;
+              e.target.src = '/src/assets/hero-bg.jpg';
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/60 via-slate-950/90 to-slate-950" />
+        </div>
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-950/30 via-slate-950 to-slate-950" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+
+          {/* Breadcrumb */}
+          <nav className="flex items-center gap-2 text-xs text-slate-400 mb-4">
+            <button onClick={() => onNavigate('home')} className="hover:text-blue-300 transition-colors">
+              Home
+            </button>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+            <span className="text-blue-400 font-semibold">Services & Pricing</span>
+          </nav>
+
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-semibold uppercase tracking-wider mb-4">
+              <Layers className="w-3.5 h-3.5" />
+              <span>Full Service Catalog & Transparent Rates</span>
+            </div>
+            <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">
+              Enterprise Solutions with <br />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">
+                Transparent Tiered Pricing
+              </span>
+            </h1>
+            <p className="text-sm text-slate-300 mt-4 leading-relaxed">
+              Explore high-converting web platforms on Hostinger and Third-Party Cloud, autonomous AI agents, omnichannel AI chatbots, and sub-600ms AI calling agents.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Interactive Services & Pricing Grid (With Hosting Switch & Bundle Configurator) */}
       <ServicesPricingSection
-        pricingData={pageData}
-        globalData={globalData}
         onSelectPackage={onSelectPackage}
         onBookMeeting={() => onNavigate('book')}
       />
 
-      {/* 2. Frequently Asked Questions */}
+      {/* 3. Hostinger vs Third-Party Cloud Comparison Matrix */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="p-8 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-6">
+          <div className="text-center max-w-2xl mx-auto">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-blue-400 font-bold">Architecture Breakdown</span>
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-1">
+              Hostinger vs Third-Party Cloud: Which is Right for You?
+            </h2>
+            <p className="text-xs text-slate-400 mt-2">
+              Compare infrastructure specs to choose the optimal hosting stack for your budget and growth targets.
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-300">
+                  <th className="py-3 px-4 font-bold uppercase text-[11px]">Feature / Specification</th>
+                  <th className="py-3 px-4 font-bold text-orange-400 uppercase text-[11px]">Hostinger Plans (From $80)</th>
+                  <th className="py-3 px-4 font-bold text-blue-400 uppercase text-[11px]">Third-Party Cloud (From $140)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">Starting Price</td>
+                  <td className="py-3 px-4 text-orange-400 font-bold">$80 USD (4 Tiers)</td>
+                  <td className="py-3 px-4 text-blue-400 font-bold">$140 USD (4 Tiers)</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">Target Audience</td>
+                  <td className="py-3 px-4">Local businesses, contractors, dental/law practices, eCommerce stores</td>
+                  <td className="py-3 px-4">SaaS startups, venture-backed apps, custom APIs, high-traffic portals</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">Server Technology</td>
+                  <td className="py-3 px-4">LiteSpeed Web Server, Object Cache Pro, NVMe SSDs</td>
+                  <td className="py-3 px-4">AWS EC2 / Vercel Edge / DigitalOcean VPS, Headless Next.js</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">CDN & Global Speed</td>
+                  <td className="py-3 px-4">Hostinger Global CDN, sub-1.2s page loads</td>
+                  <td className="py-3 px-4">Global Cloudflare Enterprise / CloudFront, sub-400ms edge cache</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">Maintenance & Control</td>
+                  <td className="py-3 px-4">Managed cPanel / hPanel with automated zero-maintenance backups</td>
+                  <td className="py-3 px-4">Docker containers, CI/CD automated deployment, custom environment vars</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-semibold text-white">Typical Delivery</td>
+                  <td className="py-3 px-4 text-orange-400 font-bold">4 - 7 Business Days</td>
+                  <td className="py-3 px-4 text-blue-400 font-bold">5 - 10 Business Days</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Frequently Asked Questions */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-10">
           <span className="text-[10px] font-mono uppercase tracking-wider text-orange-400 font-bold">Have Questions?</span>
@@ -67,7 +168,7 @@ export default function ServicesPage({ pageData, globalData, onNavigate, onSelec
 
         <div className="space-y-3">
           {faqs.map((faq, idx) => (
-            <div 
+            <div
               key={idx}
               className="rounded-2xl bg-slate-900/60 border border-slate-800 overflow-hidden transition-colors"
             >

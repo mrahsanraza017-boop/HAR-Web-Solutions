@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 
@@ -11,8 +11,7 @@ class EvidenceItem(BaseModel):
     verification_result: str
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class OpportunityDossier(BaseModel):
     why_needs_website: str
@@ -79,8 +78,7 @@ class BusinessResponse(BusinessBase):
     updated_at: datetime
     evidence: List[EvidenceItem] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ResearchJobConfig(BaseModel):
     mode: str = "UNLIMITED"  # UNLIMITED or TARGETED
@@ -218,8 +216,7 @@ class ServicePackageOut(ServicePackageBase):
     id: int
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class PortfolioProjectBase(BaseModel):
     title: str
@@ -241,8 +238,7 @@ class PortfolioProjectOut(PortfolioProjectBase):
     id: int
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ClientReviewBase(BaseModel):
     client_name: str
@@ -261,8 +257,7 @@ class ClientReviewOut(ClientReviewBase):
     id: int
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class SocialLinkCreate(BaseModel):
     url: str
@@ -279,8 +274,7 @@ class SocialLinkOut(BaseModel):
     is_active: bool
     display_order: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class CustomerAccountCreate(BaseModel):
     name: str
@@ -295,8 +289,7 @@ class CustomerAccountOut(CustomerAccountCreate):
     id: int
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class MeetingBookingCreate(BaseModel):
     customer_name: str
@@ -313,8 +306,7 @@ class MeetingBookingOut(MeetingBookingCreate):
     status: str = "CONFIRMED"
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ClientProjectCreate(BaseModel):
     customer_name: str
@@ -350,8 +342,7 @@ class ClientProjectOut(BaseModel):
     lead_architect: str = "Hafiz Ahmad Raza"
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class BundleCalculationRequest(BaseModel):
     service_ids: List[str]
@@ -373,8 +364,7 @@ class PageContentOut(BaseModel):
     content: Dict[str, Any]
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class PageContentUpdate(BaseModel):
     title: Optional[str] = None
@@ -394,8 +384,7 @@ class ChatMessageOut(BaseModel):
     suggest_meeting: bool = False
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ChatSessionOut(BaseModel):
     id: int
@@ -407,8 +396,7 @@ class ChatSessionOut(BaseModel):
     updated_at: Optional[datetime] = None
     messages: Optional[List[ChatMessageOut]] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ChatAttachment(BaseModel):
     filename: Optional[str] = None

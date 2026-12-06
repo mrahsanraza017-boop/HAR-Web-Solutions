@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  Calendar, 
-  CheckCircle2, 
-  Bot, 
-  PhoneCall, 
-  Globe2, 
+import {
+  Sparkles,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Bot,
+  PhoneCall,
+  Globe2,
   Flame,
   Zap,
   TrendingUp,
@@ -18,26 +18,24 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-export default function ServicesHeroSection({ heroData, globalData, onExploreServices, onExploreBundles, onBookMeeting }) {
+export default function ServicesHeroSection({ onExploreServices, onExploreBundles, onBookMeeting }) {
   const [activeTab, setActiveTab] = useState(0);
-  const heroContent = heroData?.content || {};
-  const globalContent = globalData?.content || {};
 
   const services = [
     {
       id: "web",
       name: "Website Development",
       category: "High-Speed Web Systems",
-      pricing: "Starting from $80 (Excl. Hosting)",
-      desc: "Performance-engineered websites with sub-second load times, schema SEO, conversion-focused design, and integrated WhatsApp buttons.",
+      pricing: "Hostinger from $80 • Cloud from $140",
+      desc: "Performance-engineered websites with sub-second LiteSpeed load times, schema SEO, conversion-focused design, and integrated WhatsApp buttons.",
       icon: Globe2,
       accentColor: "from-blue-600 to-indigo-600",
       badgeColor: "bg-blue-500/10 text-blue-400 border-blue-500/20",
       highlights: [
-        "From $80 (All Plans Exclude Hosting)",
-        "Deploy to Any Host of Choice",
+        "Hostinger LiteSpeed Caching (Starts $80)",
+        "AWS & Cloudflare Enterprise (Starts $140)",
         "Custom 3D Animations & Mobile First",
-        "Free SSL Setup, Domain Linking & Speed Tuning"
+        "Free SSL, Domain Setup & Speed Tuning"
       ]
     },
     {
@@ -91,67 +89,70 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
   ];
 
   return (
-    <section className="relative overflow-hidden pt-10 sm:pt-12 pb-16 lg:pt-16 lg:pb-24 border-b border-slate-800/80">
-      
+    <section className="relative overflow-hidden pt-8 pb-16 lg:pt-16 lg:pb-24 border-b border-slate-800/80">
+
       {/* 1. Cinematic 3D Services Background Image */}
-      <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
-        <img 
-          src="/services-hero-bg.webp" 
-          alt="" 
-          width="1280"
-          height="714"
-          fetchPriority="high"
-          decoding="async"
-          className="w-full h-full object-cover object-center scale-105 opacity-25 mix-blend-screen transition-all duration-1000"
+      <div className="absolute inset-0 -z-20 overflow-hidden pointer-events-none">
+        <img
+          src="/services-hero-bg.jpg"
+          alt="HAR Web Solutions: Web Development, AI Agents, AI Chatbots & Voice Calling Agents"
+          className="w-full h-full object-cover object-center scale-105 opacity-40 mix-blend-screen transition-all duration-1000"
           onError={(e) => {
             e.target.onerror = null;
-            e.target.src = '/services-hero-bg.jpg';
+            e.target.src = '/src/assets/services-hero-bg.jpg';
           }}
         />
-        {/* Translucent gradients allowing the 3D background animation to shine through clearly */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#020617]/55 via-transparent to-[#020617]/75" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/70 via-transparent to-[#020617]/70" />
+        {/* Layered gradients for readability in both dark and light modes */}
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-slate-950/70 to-slate-950" />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/50 to-slate-950/95" />
       </div>
 
-      {/* 2. Ambient Lighting Lights (GPU-friendly radial gradients, zero Gaussian blur pass) */}
-      <div
-        className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[360px] h-[280px] sm:w-[820px] sm:h-[560px] rounded-full pointer-events-none -z-10"
-        style={{ background: 'radial-gradient(ellipse at center, rgba(37, 99, 235, 0.22) 0%, rgba(79, 70, 229, 0.12) 42%, rgba(249, 115, 22, 0.05) 68%, transparent 75%)' }}
-      />
-      <div
-        className="absolute top-1/2 right-10 w-64 h-64 sm:w-[420px] sm:h-[420px] rounded-full pointer-events-none -z-10"
-        style={{ background: 'radial-gradient(circle, rgba(249, 115, 22, 0.14) 0%, transparent 70%)' }}
-      />
+      {/* 2. Ambient Lighting Lights */}
+      <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[450px] bg-gradient-to-tr from-blue-600/25 via-indigo-600/20 to-orange-500/15 rounded-full blur-[140px] pointer-events-none -z-10" />
+      <div className="absolute top-1/2 right-10 w-80 h-80 bg-orange-500/10 rounded-full blur-[120px] pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        
+
         {/* Main Hero Header */}
         <div className="max-w-4xl mx-auto text-center space-y-6">
-          
+
           {/* Founder Identity Pill */}
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-900/90 border border-blue-500/30 shadow-lg backdrop-blur-md">
             <span className="flex h-2 w-2 rounded-full bg-orange-400 animate-ping" />
             <span className="text-xs font-semibold text-slate-200">
-              {heroContent.hero_badge || `Founded & Engineered by ${globalContent.owner_name || 'Hafiz Ahmad Raza'}`}
+              Founded & Engineered by <strong className="text-blue-300 font-bold">Hafiz Ahmad Raza</strong>
             </span>
             <span className="text-[10px] bg-blue-500/20 text-blue-300 font-mono px-2 py-0.5 rounded-full border border-blue-500/30 font-bold">
-              {globalContent.owner_titles || 'Chief AI Architect'}
+              Chief AI Architect
             </span>
           </div>
 
           {/* Core Headline */}
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.12]">
-            {heroData?.title ? (
-              <span>{heroData.title}</span>
-            ) : (
-              <>Engineering <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">Website Development</span> & Next-Gen <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 via-amber-300 to-blue-400">AI Architectures</span>.</>
-            )}
+            Engineering <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-orange-400">Website Development</span> & Next-Gen <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 via-amber-300 to-blue-400">AI Architectures</span>.
           </h1>
 
-          {/* Sub-headline explicitly describing high-trust, quality digital services */}
+          {/* Sub-headline explicitly describing the 4 core services */}
           <p className="text-sm sm:text-base text-slate-300 max-w-3xl mx-auto leading-relaxed">
-            {heroContent.hero_desc || heroData?.subtitle || "Empowering ambitious businesses and global brands with enterprise-grade digital architecture. We design and engineer bespoke, high-converting Web Platforms, autonomous AI Agents for streamlined operations, and 24/7 intelligent Conversational Voice & Chat Systems—crafted for maximum reliability, superior performance, and measurable business growth."}
+            Welcome to <strong>HAR Web Solutions</strong>. We engineer high-converting <strong>Websites</strong> (Hostinger from <span className="text-orange-400 font-bold">$80</span> & Cloud from <span className="text-blue-400 font-bold">$140</span>),
+            autonomous <strong>AI Agents</strong> for automated business acquisition, sub-350ms <strong>AI Chatbots</strong>, and human-like <strong>AI Calling Voice Agents</strong>.
           </p>
+
+          {/* Highlights & Savings Badges */}
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs">
+            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200">
+              <CheckCircle2 className="w-4 h-4 text-orange-400" />
+              <span>Hostinger Plans from <strong>$80</strong></span>
+            </div>
+            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-200">
+              <CheckCircle2 className="w-4 h-4 text-blue-400" />
+              <span>Third-Party Cloud from <strong>$140</strong></span>
+            </div>
+            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900/80 border border-orange-500/30 text-orange-300">
+              <Flame className="w-4 h-4 text-amber-400" />
+              <span>Multi-Service Bundles: <strong>Up to 25% OFF</strong></span>
+            </div>
+          </div>
 
           {/* Primary Action Buttons */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-4">
@@ -184,7 +185,7 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
 
         {/* 4 Interactive Service Showcase Cards with Direct Tabs */}
         <div className="pt-4 space-y-6">
-          
+
           {/* Quick Service Switcher Tabs */}
           <div className="flex items-center justify-center gap-2 overflow-x-auto pb-2 text-xs">
             {services.map((srv, idx) => {
@@ -194,11 +195,10 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
                 <button
                   key={srv.id}
                   onClick={() => setActiveTab(idx)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-full font-bold transition-all cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 border border-blue-400/40 scale-105'
-                      : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 border border-slate-800'
-                  }`}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-full font-bold transition-all cursor-pointer whitespace-nowrap ${isSelected
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 border border-blue-400/40 scale-105'
+                    : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 border border-slate-800'
+                    }`}
                 >
                   <Icon className="w-3.5 h-3.5 text-orange-400" />
                   <span>{srv.name}</span>
@@ -210,7 +210,7 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
           {/* Detailed Spotlight of Selected Service */}
           <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/80 border border-slate-800 shadow-2xl backdrop-blur-xl">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              
+
               {/* Left Side: Service Details */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="flex items-center gap-2">
@@ -222,9 +222,9 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
                   </span>
                 </div>
 
-                <h2 className="text-2xl sm:text-3xl font-black text-white">
+                <h3 className="text-2xl sm:text-3xl font-black text-white">
                   {services[activeTab].name}
-                </h2>
+                </h3>
 
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                   {services[activeTab].desc}
@@ -267,19 +267,18 @@ export default function ServicesHeroSection({ heroData, globalData, onExploreSer
                     <div
                       key={s.id}
                       onClick={() => setActiveTab(idx)}
-                      className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                        isActive
-                          ? 'bg-slate-950 border-orange-500/50 shadow-lg shadow-orange-500/10 scale-105'
-                          : 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
-                      }`}
+                      className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${isActive
+                        ? 'bg-slate-950 border-orange-500/50 shadow-lg shadow-orange-500/10 scale-105'
+                        : 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
+                        }`}
                     >
                       <div className="space-y-2">
                         <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
                           <SrvIcon className="w-4 h-4 text-orange-400" />
                         </div>
-                        <h3 className="text-xs font-bold text-white leading-tight">
+                        <h4 className="text-xs font-bold text-white leading-tight">
                           {s.name}
-                        </h3>
+                        </h4>
                       </div>
                       <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
                         <span className="font-mono text-orange-400 font-bold">Active</span>

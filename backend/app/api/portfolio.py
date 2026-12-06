@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, func
 from datetime import datetime, timezone
 
 from app.database import get_db
@@ -553,6 +553,7 @@ async def add_social_link(payload: SocialLinkCreate, db: AsyncSession = Depends(
     db.add(link)
     await db.commit()
     await db.refresh(link)
+    invalidate_cache("portfolio_info")
     return {
         "status": "created",
         "id": link.id,
@@ -567,6 +568,7 @@ async def delete_social_link(link_id: int, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Link not found")
     await db.delete(link)
     await db.commit()
+    invalidate_cache("portfolio_info")
     return {"status": "deleted"}
 
 # ----------------- CUSTOMER ACCOUNTS & MEETINGS -----------------
@@ -1235,9 +1237,9 @@ async def list_chat_sessions(limit: int = 50, db: AsyncSession = Depends(get_db)
         last_m = res_last.scalar_one_or_none()
         
         res_count = await db.execute(
-            select(ChatMessage.id).where(ChatMessage.session_id == s.session_id)
+            select(func.count(ChatMessage.id)).where(ChatMessage.session_id == s.session_id)
         )
-        msg_count = len(res_count.scalars().all())
+        msg_count = res_count.scalar() or 0
 
         out.append({
             "id": s.id,
@@ -1636,14 +1638,14 @@ async def owner_ai_assistant(payload: OwnerAgentChatRequest, db: AsyncSession = 
     and coordinate customer inquiries.
     """
     # Fetch live stats to ground the assistant
-    total_leads_res = await db.execute(select(Business))
-    total_leads = len(total_leads_res.scalars().all())
+    total_leads_res = await db.execute(select(func.count(Business.id)))
+    total_leads = total_leads_res.scalar() or 0
 
-    qual_leads_res = await db.execute(select(Business).where(Business.is_qualified == True))
-    qual_leads = len(qual_leads_res.scalars().all())
+    qual_leads_res = await db.execute(select(func.count(Business.id)).where(Business.is_qualified == True))
+    qual_leads = qual_leads_res.scalar() or 0
 
-    meetings_res = await db.execute(select(MeetingBooking))
-    total_meetings = len(meetings_res.scalars().all())
+    meetings_res = await db.execute(select(func.count(MeetingBooking.id)))
+    total_meetings = meetings_res.scalar() or 0
 
     persona = (
         f"You are the executive AI Chief of Staff and Autonomous Agent for {settings.BUSINESS_OWNER}, "

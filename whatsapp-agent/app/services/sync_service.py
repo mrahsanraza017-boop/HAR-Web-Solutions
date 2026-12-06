@@ -14,7 +14,7 @@ from app.schemas import LeadSyncFilter, LeadSyncResponse
 logger = logging.getLogger("sync_service")
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 class LeadSyncService:
     def __init__(self, api_base_url: Optional[str] = None):

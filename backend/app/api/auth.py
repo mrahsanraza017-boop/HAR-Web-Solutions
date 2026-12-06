@@ -691,26 +691,20 @@ async def admin_reset_password(payload: ResetPasswordRequest, db: AsyncSession =
 
 @router.post("/admin/verify-email")
 async def admin_verify_email(payload: VerifyCodeRequest, db: AsyncSession = Depends(get_db)):
-    """Legacy email verify forwarder - returns permanent admin status."""
-    admin = await ensure_permanent_admin_account(db)
-    token = create_auth_token(admin.id, "admin", admin.email, admin.name)
-    return {
-        "success": True,
-        "message": "Admin account verified.",
-        "token": token,
-        "admin": {
-            "id": admin.id,
-            "name": admin.name,
-            "email": admin.email,
-            "role": admin.role
-        }
-    }
+    """Disabled legacy email verification bypass."""
+    raise HTTPException(
+        status_code=403,
+        detail="Direct admin email verification without device authorization is disabled. Please sign in and verify your device."
+    )
 
 
 @router.post("/admin/resend-code")
 async def admin_resend_code(payload: ResendCodeRequest, db: AsyncSession = Depends(get_db)):
-    """Legacy resend code forwarder."""
-    return await admin_resend_device_code(AdminVerifyDeviceRequest(email=PERMANENT_ADMIN_EMAIL, code="", device_id="default"), db)
+    """Disabled legacy resend code endpoint."""
+    raise HTTPException(
+        status_code=403,
+        detail="Use /api/auth/admin/resend-device-code after admin password verification."
+    )
 
 @router.get("/admin/me")
 async def admin_me(authorization: Optional[str] = Header(None), db: AsyncSession = Depends(get_db)):
@@ -799,7 +793,14 @@ async def verify_google_identity(payload: GoogleAuthRequest) -> dict:
         except Exception as e:
             auth_logger.warning(f"Google userinfo check failed: {e}")
 
-    # 3. Direct email fallback
+    # If an explicit Google token was supplied, require it to verify cleanly
+    if (payload.credential or payload.access_token) and not email:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired Google credential. Please sign in with Google again."
+        )
+
+    # 3. Direct email fallback (only when no Google token was provided)
     if not email and payload.email:
         email = payload.email.strip().lower()
         name = payload.name.strip() if payload.name else email.split("@")[0].title()

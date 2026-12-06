@@ -53,12 +53,12 @@ export default function WhatsAppLeadInbox({ onNavigate }) {
     try {
       const res = await fetchWhatsAppLeads({
         search: search || undefined,
-        country: countryFilter || undefined,
+        country_code: countryFilter || undefined,
         min_score: minScore > 0 ? minScore : undefined,
         only_no_website: onlyNoWebsite,
-        limit: 100
+        page_size: 100
       });
-      setLeads(Array.isArray(res?.leads) ? res.leads : []);
+      setLeads(Array.isArray(res?.items) ? res.items : (Array.isArray(res?.leads) ? res.leads : []));
       setTotal(Number(res?.total || 0));
     } catch (err) {
       console.error(err);

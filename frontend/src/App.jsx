@@ -126,5 +126,5 @@ export default function App() {
     );
   }
 
-  return <PortfolioPage />;
+  return <PortfolioPage onOpenAdmin={() => setViewMode('admin')} />;
 }

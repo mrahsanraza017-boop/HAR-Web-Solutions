@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, desc
 
 from app.database import get_db
 from app.models import WhatsAppLead, WhatsAppContact, WhatsAppActivityLog
@@ -46,3 +46,25 @@ async def get_sync_stats(db: AsyncSession = Depends(get_db)):
         "voip_contacts": voip_count,
         "last_synced_at": last_sync
     }
+
+@router.get("/history")
+async def get_sync_history(db: AsyncSession = Depends(get_db)):
+    """Returns recent synchronization activity log entries."""
+    res = await db.execute(
+        select(WhatsAppActivityLog)
+        .order_by(desc(WhatsAppActivityLog.created_at))
+        .limit(30)
+    )
+    logs = res.scalars().all()
+    return [
+        {
+            "id": log.id,
+            "action": log.action,
+            "entity_type": log.entity_type,
+            "entity_id": log.entity_id,
+            "actor": log.actor,
+            "details": log.details,
+            "created_at": log.created_at,
+        }
+        for log in logs
+    ]

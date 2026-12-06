@@ -38,7 +38,7 @@ export default function WhatsAppAgentOverview({ onNavigate }) {
       const [hRes, qStats, leadsRes, convs, followups] = await Promise.all([
         fetchWhatsAppHealth().catch(() => null),
         fetchWhatsAppQueueStats().catch(() => ({ pending_approval: 0, approved: 0, sent_manually: 0, total: 0 })),
-        fetchWhatsAppLeads({ limit: 1 }).catch(() => ({ total: 0 })),
+        fetchWhatsAppLeads({ page_size: 1 }).catch(() => ({ total: 0 })),
         fetchWhatsAppConversations().catch(() => []),
         fetchWhatsAppFollowUps(null, true).catch(() => [])
       ]);

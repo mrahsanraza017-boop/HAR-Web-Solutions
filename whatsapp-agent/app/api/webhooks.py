@@ -26,7 +26,7 @@ logger = logging.getLogger("whatsapp_agent_webhook")
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 def get_active_verify_token() -> str:
     """Retrieves active WhatsApp Verify Token from environment or settings."""

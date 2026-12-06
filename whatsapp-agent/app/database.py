@@ -1,7 +1,9 @@
 import os
+import sys
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 from app.config import settings
 
 
@@ -40,7 +42,10 @@ if is_postgres:
         connect_args["ssl"] = "require"
     if ":6543" in db_url or "pooler.supabase.com" in db_url.lower():
         connect_args["statement_cache_size"] = 0
-    engine_kwargs["pool_pre_ping"] = True
+    if "pytest" in sys.modules or os.getenv("PYTEST_CURRENT_TEST"):
+        engine_kwargs["poolclass"] = NullPool
+    else:
+        engine_kwargs["pool_pre_ping"] = True
 
 engine = create_async_engine(
     db_url,

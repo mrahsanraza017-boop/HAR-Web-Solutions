@@ -5235,8 +5235,6 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
         )}
 
         {/* ============================================================== */}
-        {/* VIEW 10: AUTONOMOUS AGENTIC WORKFLOWS & AUTOMATIONS (PHASE 10) */}
-        {/* ============================================================== */}
         {/* VIEW 0: EXECUTIVE ASSISTANT TASKS, REMINDERS & SHARED INFO     */}
         {/* ============================================================== */}
         {activeView === 'tasks' && (
@@ -5492,6 +5490,8 @@ export default function PersonalAIStudio({ isStandalonePage = false }) {
 
         {/* ============================================================== */}
         {/* VIEW 10: AUTONOMOUS AGENTIC WORKFLOWS & AUTOMATIONS (PHASE 10) */}
+        {/* ============================================================== */}
+        {activeView === 'automations' && (
           <div className="flex-1 flex flex-col h-full bg-slate-950 overflow-hidden">
             {/* Top Action Bar */}
             <div className="h-14 border-b border-slate-800 bg-slate-900/70 px-4 flex items-center justify-between shrink-0">
