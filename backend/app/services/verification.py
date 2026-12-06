@@ -224,6 +224,14 @@ class WebsiteVerificationEngine:
                     "finding": "Google Maps Overview screen directly inspected via browser automation. Confirmed no website URL listed.",
                     "verification_result": "CONFIRMED_ABSENT"
                 })
+            elif discovery_source == "google_places":
+                evidence_list.append({
+                    "evidence_type": "GOOGLE_MAPS_FIELD_ANALYSIS",
+                    "query_used": "places.websiteUri",
+                    "source_url": maps_url,
+                    "finding": "Google Maps / Places API reports no official website URI; verifying secondary signals.",
+                    "verification_result": "CONFIRMED_ABSENT"
+                })
             else:
                 evidence_list.append({
                     "evidence_type": "GOOGLE_MAPS_FIELD_ANALYSIS",
@@ -305,14 +313,19 @@ class WebsiteVerificationEngine:
                             discovered_email = extract_clean_email(body)
                         return "WEBSITE_FOUND", cand_url, social_links, discovered_email, evidence_list
 
-        # STEP 5: Require Google Maps Overview screen confirmation ('Add website' present when screen responded),
-        # and require confirmation for non-Google-Places sources
-        if (screen_responded and not screen_verified_no_web) or (not screen_verified_no_web and discovery_source != "google_places" and not search_ok):
+        # STEP 5: Flag UNCERTAIN when Google Maps Overview screen contradicts no-website absence,
+        # when non-Places search failed, or when non-Google source was used without Maps confirmation.
+        needs_google_verification = discovery_source not in ("google_places", "google_maps_playwright")
+        if (
+            (screen_responded and not screen_verified_no_web)
+            or (not screen_verified_no_web and discovery_source != "google_places" and not search_ok)
+            or (needs_google_verification and not screen_verified_no_web)
+        ):
             evidence_list.append({
                 "evidence_type": "VERIFICATION_VERDICT",
                 "query_used": search_query,
                 "source_url": maps_url,
-                "finding": f"Could not conclusively verify absence of website for '{business_name}' (unverified source & search unavailable). Classified as UNCERTAIN.",
+                "finding": f"Could not conclusively verify absence of website for '{business_name}' ({discovery_source}). Flagged as UNCERTAIN.",
                 "verification_result": "UNCERTAIN"
             })
             return "UNCERTAIN", None, social_links, discovered_email, evidence_list

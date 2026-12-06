@@ -241,6 +241,10 @@ class AutonomousResearchAgent:
         niche_info = get_niche_by_id(category_id)
         niche_name = niche_info["name"] if niche_info else category_id
 
+        # Keep engine API keys synchronized with live DB/UI settings
+        self.discovery_engine.api_key = settings.GOOGLE_MAPS_API_KEY
+        self.verification_engine.serpapi_key = settings.SERPAPI_API_KEY
+
         # Update Job Current Location
         await self._update_job_progress(country=country_name, city=city, category=niche_name, activity=f"Discovering {niche_name} in {city}...")
         await self.log(f"Searching for {niche_name} in {city}, {country_name}...", level="INFO")
@@ -332,19 +336,21 @@ class AutonomousResearchAgent:
                     has_opportunity=True
                 )
 
-                # Skip businesses that ALREADY have an official website so prospects only contain no-website leads
+                # Skip businesses that ALREADY have an official website so prospects only contain website-less or flagged uncertain records
                 if v_status == "WEBSITE_FOUND":
                     if job:
                         job.website_found_count += 1
                         await session.commit()
-                    await self.log(f"Filtered out '{biz_name}' (already has website: {v_website or raw.get('website_url')}).", level="INFO")
+                    await self.log(f"Excluded '{biz_name}' (listed official website: {v_website or raw.get('website_url')}).", level="INFO")
                     continue
 
+                # Separately flag uncertain records (or social-only when excluded) so they never mix into qualified prospects
                 if v_status == "UNCERTAIN" or (v_status == "SOCIAL_MEDIA_ONLY" and not include_social):
-                    if job:
-                        job.uncertain_count += 1
-                        await session.commit()
-                    continue
+                    is_qual = False
+                else:
+                    is_qual = is_qual and (score >= min_score)
+
+                is_verified_flag = v_status in ("NO_WEBSITE", "SOCIAL_MEDIA_ONLY")
 
                 # 5. AI WEBSITE OPPORTUNITY ANALYSIS (for prospects without websites)
                 opp_dossier = None
@@ -393,7 +399,7 @@ class AutonomousResearchAgent:
                     business_hours=raw.get("business_hours"),
                     website_status=v_status,
                     verification_strictness="strict",
-                    is_verified=True,
+                    is_verified=is_verified_flag,
                     verification_timestamp=utcnow(),
                     lead_score=score,
                     qualification_tier=tier,
@@ -483,6 +489,11 @@ class AutonomousResearchAgent:
                             new_biz.whatsapp_error = val_res.get("error")
 
                         await session.commit()
+                elif v_status == "UNCERTAIN":
+                    await self.log(
+                        f"⚠️ FLAGGED UNCERTAIN: '{biz_name}' ({city}, {country_name}) saved separately for manual review | Maps URL: {raw.get('google_maps_url') or 'N/A'}",
+                        level="WARNING"
+                    )
                 else:
                     await self.log(
                         f"Processed '{biz_name}' | Status: {v_status} | Score: {score}/100",

@@ -1,5 +1,6 @@
 import re
 import json
+import logging
 import httpx
 from typing import List, Dict, Any, Optional
 from urllib.parse import quote_plus, unquote
@@ -7,6 +8,24 @@ from bs4 import BeautifulSoup
 
 from app.core.constants import COUNTRIES, NICHES, get_niche_by_id, get_country_by_code
 from app.services.contact_extractor import sanitize_phone
+
+logger = logging.getLogger("discovery")
+
+
+def _iso_region_code(country_code: str) -> str:
+    code = (country_code or "").strip().upper()
+    return {"UK": "GB", "UAE": "AE"}.get(code, code or "US")
+
+
+def _normalize_google_maps_url(raw_url: Optional[str], place_id: Optional[str] = None) -> Optional[str]:
+    if raw_url:
+        cid_match = re.search(r"[?&]cid=(\d+)", raw_url, re.IGNORECASE)
+        if cid_match:
+            return f"https://maps.google.com/?cid={cid_match.group(1)}"
+        return raw_url
+    if place_id and not place_id.startswith(("gmap_", "osm_", "dir_", "fb_")):
+        return f"https://www.google.com/maps/place/?q=place_id:{place_id}"
+    return None
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -475,6 +494,7 @@ class GoogleMapsDiscoveryEngine:
                             "google_maps_url": cand["place_link"] or maps_url,
                             "website_url": direct_web,
                             "screen_confirmed_no_web": is_screen_confirmed_no_web,
+                            "discovery_source": "google_maps_playwright",
                             "rating": cand["rating"],
                             "review_count": cand["review_count"],
                             "operating_status": "OPERATIONAL",
@@ -487,6 +507,31 @@ class GoogleMapsDiscoveryEngine:
             logger.exception(f"Error in Playwright Google Maps discovery: {e}")
         return businesses
 
+    async def _fetch_google_place_details_v1(
+        self,
+        client: httpx.AsyncClient,
+        place_id: str
+    ) -> Dict[str, Any]:
+        """Step 2: Fetch full place details via Google Places API (New v1) by Place ID."""
+        if not place_id:
+            return {}
+        try:
+            url = f"https://places.googleapis.com/v1/places/{place_id}"
+            headers = {
+                "X-Goog-Api-Key": self.api_key,
+                "X-Goog-FieldMask": (
+                    "id,displayName,formattedAddress,websiteUri,"
+                    "nationalPhoneNumber,internationalPhoneNumber,googleMapsUri,"
+                    "businessStatus,location,rating,userRatingCount"
+                ),
+            }
+            resp = await client.get(url, headers=headers)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception:
+            pass
+        return {}
+
     async def _search_google_places_new_api(
         self,
         query: str,
@@ -497,7 +542,7 @@ class GoogleMapsDiscoveryEngine:
         country_name: str,
         limit: int
     ) -> List[Dict[str, Any]]:
-        """Query Google Places API (New v1) Text Search with pagination to reach no-website businesses."""
+        """Query Google Places API (New v1) Text Search & Place Details to retrieve full business details."""
         try:
             url = "https://places.googleapis.com/v1/places:searchText"
             headers = {
@@ -509,11 +554,12 @@ class GoogleMapsDiscoveryEngine:
                 ),
                 "Content-Type": "application/json",
             }
+            region_code = _iso_region_code(country_code)
             businesses = []
             page_token = None
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 for _ in range(3):
-                    payload = {"textQuery": query, "maxResultCount": 20}
+                    payload = {"textQuery": query, "maxResultCount": 20, "regionCode": region_code}
                     if page_token:
                         payload["pageToken"] = page_token
                     resp = await client.post(url, headers=headers, json=payload)
@@ -522,15 +568,22 @@ class GoogleMapsDiscoveryEngine:
                     data = resp.json()
                     for place in data.get("places", []):
                         place_id = place.get("id")
+                        if place_id and (
+                            not place.get("googleMapsUri")
+                            or not place.get("formattedAddress")
+                            or (not place.get("internationalPhoneNumber") and not place.get("nationalPhoneNumber"))
+                        ):
+                            detail = await self._fetch_google_place_details_v1(client, place_id)
+                            if detail:
+                                place = {**place, **{k: v for k, v in detail.items() if v is not None}}
+
                         name = (place.get("displayName") or {}).get("text")
                         if not name:
                             continue
                         loc = place.get("location") or {}
                         phone = place.get("internationalPhoneNumber") or place.get("nationalPhoneNumber")
                         website_uri = place.get("websiteUri")
-                        raw_maps_url = place.get("googleMapsUri") or (f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else None)
-                        cid_match = re.search(r"[?&]cid=(\d+)", raw_maps_url or "", re.IGNORECASE)
-                        maps_url = f"https://maps.google.com/?cid={cid_match.group(1)}" if cid_match else raw_maps_url
+                        maps_url = _normalize_google_maps_url(place.get("googleMapsUri"), place_id)
                         businesses.append({
                             "place_id": place_id,
                             "name": name,
@@ -655,11 +708,12 @@ class GoogleMapsDiscoveryEngine:
         country_name: str,
         limit: int
     ) -> List[Dict[str, Any]]:
-        """Query official Google Places API (Text Search)"""
+        """Query official Google Places API (Legacy Text Search + Place Details)"""
         try:
             url = "https://maps.googleapis.com/maps/api/place/textsearch/json"
             params = {
                 "query": query,
+                "region": _iso_region_code(country_code).lower(),
                 "key": self.api_key
             }
             async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -670,19 +724,19 @@ class GoogleMapsDiscoveryEngine:
                     businesses = []
                     for place in raw_places[:limit]:
                         place_id = place.get("place_id")
-                        name = place.get("name")
-                        address = place.get("formatted_address", "")
+                        details = await self._fetch_google_place_details(place_id)
+                        name = details.get("name") or place.get("name")
+                        address = details.get("formatted_address") or place.get("formatted_address", "")
                         rating = float(place.get("rating", 4.5))
                         review_count = int(place.get("user_ratings_total", 5))
                         geom = place.get("geometry", {}).get("location", {})
                         lat = geom.get("lat")
                         lng = geom.get("lng")
-                        
-                        details = await self._fetch_google_place_details(place_id)
+
                         website = details.get("website")
-                        phone = details.get("formatted_phone_number") or details.get("international_phone_number")
+                        phone = details.get("international_phone_number") or details.get("formatted_phone_number")
                         hours = json.dumps(details.get("opening_hours", {}).get("weekday_text", []))
-                        maps_url = details.get("url") or f"https://www.google.com/maps/place/?q=place_id:{place_id}"
+                        maps_url = _normalize_google_maps_url(details.get("url"), place_id)
 
                         businesses.append({
                             "place_id": place_id,
@@ -700,9 +754,11 @@ class GoogleMapsDiscoveryEngine:
                             "email": None,
                             "google_maps_url": maps_url,
                             "website_url": website,
+                            "screen_confirmed_no_web": False,
+                            "discovery_source": "google_places",
                             "rating": rating,
                             "review_count": review_count,
-                            "operating_status": "OPERATIONAL" if place.get("business_status") != "CLOSED_PERMANENTLY" else "CLOSED_PERMANENTLY",
+                            "operating_status": "OPERATIONAL" if (details.get("business_status") or place.get("business_status")) != "CLOSED_PERMANENTLY" else "CLOSED_PERMANENTLY",
                             "business_hours": hours
                         })
                     return businesses
@@ -711,12 +767,12 @@ class GoogleMapsDiscoveryEngine:
         return []
 
     async def _fetch_google_place_details(self, place_id: str) -> Dict[str, Any]:
-        """Fetch details (website, phone, url) for a place_id"""
+        """Fetch details (place_id, name, address, website, phone, url) for a place_id"""
         try:
             url = "https://maps.googleapis.com/maps/api/place/details/json"
             params = {
                 "place_id": place_id,
-                "fields": "website,formatted_phone_number,international_phone_number,url,opening_hours,business_status",
+                "fields": "place_id,name,formatted_address,website,formatted_phone_number,international_phone_number,url,opening_hours,business_status",
                 "key": self.api_key
             }
             async with httpx.AsyncClient(timeout=self.timeout) as client:

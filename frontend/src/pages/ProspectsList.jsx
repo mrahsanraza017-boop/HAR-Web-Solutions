@@ -36,6 +36,7 @@ const STATUSES = [
   { code: '', label: 'All Website Statuses' },
   { code: 'NO_WEBSITE', label: 'No Website Found' },
   { code: 'SOCIAL_MEDIA_ONLY', label: 'Social Media Only' },
+  { code: 'UNCERTAIN', label: 'Flagged Uncertain' },
   { code: 'WEBSITE_FOUND', label: 'Existing Website Found' }
 ];
 
@@ -63,7 +64,7 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
         search,
         country_code: countryCode,
         tier,
-        website_status: websiteStatus,
+        website_status: viewMode === 'uncertain' ? 'UNCERTAIN' : websiteStatus,
         min_score: minScore ? Number(minScore) : undefined,
         qualified_only: viewMode === 'qualified'
       });
@@ -119,7 +120,7 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
     search,
     country_code: countryCode,
     tier,
-    website_status: websiteStatus,
+    website_status: viewMode === 'uncertain' ? 'UNCERTAIN' : websiteStatus,
     min_score: minScore || undefined,
     qualified_only: viewMode === 'qualified'
   };
@@ -198,6 +199,17 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
             </button>
             <button
               type="button"
+              onClick={() => { setViewMode('uncertain'); setPage(1); }}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'uncertain'
+                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-sm'
+                  : 'text-slate-400 hover:text-white bg-slate-800/40 border border-slate-800'
+              }`}
+            >
+              ⚠️ Flagged Uncertain
+            </button>
+            <button
+              type="button"
               onClick={() => { setViewMode('all'); setPage(1); }}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 viewMode === 'all'
@@ -209,7 +221,11 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
             </button>
           </div>
           <span className="text-[11px] text-slate-500">
-            {viewMode === 'qualified' ? 'Showing verified prospects with no official website' : 'Showing all discovered Google Maps places'}
+            {viewMode === 'qualified'
+              ? 'Showing verified prospects with no official website'
+              : viewMode === 'uncertain'
+                ? 'Showing flagged uncertain records awaiting manual confirmation'
+                : 'Showing all stored Google Maps places'}
           </span>
         </div>
 
@@ -345,6 +361,11 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                           </button>
                         </div>
                       )}
+                      {b.place_id && (
+                        <div className="text-[10px] font-mono text-slate-500 truncate max-w-xs mt-0.5" title={`Google Place ID: ${b.place_id}`}>
+                          Place ID: {b.place_id}
+                        </div>
+                      )}
                     </td>
 
                     {/* Niche */}
@@ -403,7 +424,9 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         b.website_status === 'NO_WEBSITE'
                           ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                          : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                          : b.website_status === 'UNCERTAIN'
+                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                            : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
                       }`}>
                         {(b.website_status || 'NO_WEBSITE').replace(/_/g, ' ')}
                       </span>

@@ -60,6 +60,7 @@ def generate_csv_bytes(businesses: List[Business]) -> io.BytesIO:
         "Phone Source URL",
         "Email Address",
         "Email Source URL",
+        "Google Place ID",
         "Google Maps URL",
         "Website Status",
         "Discovered Website/Social Link",
@@ -109,6 +110,7 @@ def generate_csv_bytes(businesses: List[Business]) -> io.BytesIO:
             b.phone_source_url or "",
             b.email or "Not listed",
             b.email_source_url or "",
+            b.place_id or "",
             b.google_maps_url or "",
             b.website_status,
             b.website_url or b.facebook_url or b.instagram_url or "None",
@@ -159,8 +161,8 @@ def generate_excel_bytes(businesses: List[Business]) -> io.BytesIO:
 
     headers = [
         "Lead Score", "Tier", "Business Name", "Category", "City", "Country",
-        "Phone", "Email", "Website Status", "Rating", "Reviews", "Google Maps Link",
-        "Social Links", "AI Pitch Opportunity"
+        "Phone", "Email", "Website Status", "Rating", "Reviews", "Google Place ID",
+        "Google Maps Link", "Social Links", "AI Pitch Opportunity"
     ]
     ws1.append(headers)
 
@@ -184,6 +186,7 @@ def generate_excel_bytes(businesses: List[Business]) -> io.BytesIO:
             b.website_status,
             b.rating,
             b.review_count,
+            b.place_id or "",
             b.google_maps_url or "",
             socials,
             b.opportunity_summary or ""

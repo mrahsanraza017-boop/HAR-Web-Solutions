@@ -104,12 +104,16 @@ async def verify_and_clean_prospects(db: AsyncSession = Depends(get_db)):
     rows = res.scalars().all()
     checked = 0
     removed = 0
+    flagged_uncertain = 0
 
     for b in rows:
         checked += 1
         existing_web = (b.website_url or "").strip()
         has_site = bool(existing_web and not is_social_domain(existing_web) and not is_directory_domain(existing_web, business_name=b.name))
+        vst = None
         if not has_site:
+            pid = b.place_id or ""
+            d_source = "osm" if pid.startswith("osm_") else ("google_maps_playwright" if pid.startswith("gmap_") else "google_places")
             vst, _, _, _, _ = await verifier.verify_business_website(
                 business_name=b.name,
                 city=b.city,
@@ -117,7 +121,7 @@ async def verify_and_clean_prospects(db: AsyncSession = Depends(get_db)):
                 maps_website_field=existing_web or None,
                 maps_url=b.google_maps_url,
                 known_phone=b.phone,
-                discovery_source="osm" if (b.place_id or "").startswith("osm_") else "google_places",
+                discovery_source=d_source,
             )
             if vst == "WEBSITE_FOUND":
                 has_site = True
@@ -125,6 +129,11 @@ async def verify_and_clean_prospects(db: AsyncSession = Depends(get_db)):
             await db.execute(delete(VerificationEvidence).where(VerificationEvidence.business_id == b.id))
             await db.execute(delete(Business).where(Business.id == b.id))
             removed += 1
+        elif vst == "UNCERTAIN":
+            b.website_status = "UNCERTAIN"
+            b.is_qualified = False
+            b.is_verified = False
+            flagged_uncertain += 1
 
     await db.commit()
     rem_res = await db.execute(select(func.count(Business.id)).where(Business.website_status.in_(["NO_WEBSITE", "SOCIAL_MEDIA_ONLY"])))
@@ -133,8 +142,9 @@ async def verify_and_clean_prospects(db: AsyncSession = Depends(get_db)):
         "status": "success",
         "checked": checked,
         "removed": removed,
+        "flagged_uncertain": flagged_uncertain,
         "remaining": remaining,
-        "message": f"Re-verified {checked} prospects: removed {removed} businesses with websites."
+        "message": f"Re-verified {checked} prospects: excluded {removed} with websites, flagged {flagged_uncertain} uncertain."
     }
 
 @router.get("/{prospect_id}", response_model=BusinessResponse)
