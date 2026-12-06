@@ -233,7 +233,21 @@ class WebsiteVerificationEngine:
                     "verification_result": "UNCERTAIN"
                 })
 
-        # STEP 2: Concurrent Domain Probe + Clearbit Company->Domain Lookup
+        # STEP 2: Concurrent Google Maps Overview Screen Inspection + Domain Probe + Clearbit Lookup
+        screen_verified_no_web = screen_confirmed_no_web
+        screen_responded = False
+        if not screen_verified_no_web and maps_url and "/maps/search/" not in maps_url:
+            screen_found_web, screen_verified_no_web, screen_responded = await self._inspect_gmaps_overview_screen(maps_url)
+            if screen_found_web:
+                evidence_list.append({
+                    "evidence_type": "GOOGLE_MAPS_OVERVIEW_SCREEN_INSPECTION",
+                    "query_used": maps_url,
+                    "source_url": screen_found_web,
+                    "finding": f"Entered Google Maps profile screen and detected Website section ({screen_found_web}). Filtered out.",
+                    "verification_result": "CONFIRMED_ACTIVE_WEBSITE"
+                })
+                return "WEBSITE_FOUND", screen_found_web, social_links, discovered_email, evidence_list
+
         probed_url = await self._probe_business_domains(business_name, city, country_name, known_phone, category_name)
         if probed_url:
             evidence_list.append({
@@ -291,8 +305,9 @@ class WebsiteVerificationEngine:
                             discovered_email = extract_clean_email(body)
                         return "WEBSITE_FOUND", cand_url, social_links, discovered_email, evidence_list
 
-        # STEP 5: Require verified source (Playwright screen OR trusted Google Places + checks, OR working web search on OSM)
-        if not screen_confirmed_no_web and discovery_source != "google_places" and not search_ok:
+        # STEP 5: Require Google Maps Overview screen confirmation ('Add website' present when screen responded),
+        # and require confirmation for non-Google-Places sources
+        if (screen_responded and not screen_verified_no_web) or (not screen_verified_no_web and discovery_source != "google_places" and not search_ok):
             evidence_list.append({
                 "evidence_type": "VERIFICATION_VERDICT",
                 "query_used": search_query,
@@ -484,6 +499,11 @@ class WebsiteVerificationEngine:
                 return None
             return None
 
+        cat_tokens = [w for w in re.sub(r"[^a-z0-9\s]", " ", (category_name or "").lower()).split() if len(w) >= 4]
+        niche_stems = [w[:5] for w in cat_tokens if w[:5] not in ("compa", "servi", "agenc", "studi", "shops", "clini")]
+        if "dental" in (category_name or "").lower() or "clinic" in (category_name or business_name).lower():
+            niche_stems.extend(["dental", "medic", "health", "patient", "doctor"])
+
         async def _check_one(client: httpx.AsyncClient, dom: str, sl: str) -> Optional[str]:
             try:
                 resp = await client.get(f"https://{dom}")
@@ -497,9 +517,9 @@ class WebsiteVerificationEngine:
                     body_digits = re.sub(r"\D", "", lower)
                     phone_hit = len(phone_digits) == 7 and phone_digits in body_digits
                     brand_hits = sum(1 for bw in brand_words if len(bw) >= 4 and bw in lower)
-                    word_hits = sum(1 for aw in words if len(aw) >= 4 and aw in lower)
+                    niche_hit = (not niche_stems) or any(ns in lower for ns in niche_stems)
                     city_hit = bool(city_l and len(city_l) >= 3 and city_l in lower)
-                    if phone_hit or (has_distinct_brand and brand_hits >= 1 and (city_hit or word_hits >= 2)):
+                    if phone_hit or (has_distinct_brand and brand_hits >= 1 and city_hit and niche_hit):
                         return eff
                 elif resp.status_code in (403, 503):
                     slug_alpha = re.sub(r"[^a-z0-9]", "", sl)
@@ -520,6 +540,35 @@ class WebsiteVerificationEngine:
                 if isinstance(hit, str) and hit:
                     return hit
         return None
+
+    async def _inspect_gmaps_overview_screen(self, maps_url: str) -> Tuple[Optional[str], bool, bool]:
+        """
+        Reads the Google Maps profile Overview panel and checks for either:
+        - an existing Website section / external domain link (returns (url, False, True))
+        - an explicit 'Add website' prompt with no external website section (returns (None, True, True))
+        """
+        try:
+            async with httpx.AsyncClient(headers=HEADERS, timeout=4.5, follow_redirects=True) as client:
+                resp = await client.get(f"https://r.jina.ai/{maps_url}")
+                if resp.status_code != 200 or not resp.text or len(resp.text) < 400:
+                    return None, False, False
+                overview = re.split(r"\n##\s*(?:Photos|Review summary|Reviews)\b", resp.text, maxsplit=1, flags=re.IGNORECASE)[0]
+                full_panel = any(k in overview for k in ("Directions", "Overview", "Suggest an edit"))
+                has_add_web = bool(re.search(r"(?:Add website|Website hinzufügen|إضافة موقع إلكتروني)", overview, re.IGNORECASE))
+                cleaned = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", overview)
+                cleaned = re.sub(r"https?://(?:www\.|maps\.|lh\d\.|streetviewpixels-pa\.|gstatic\.)[^\s)\]]+", " ", cleaned, flags=re.IGNORECASE)
+                for dom in re.findall(r"\b([a-z0-9](?:[a-z0-9-]{1,40}\.)+(?:com|net|org|edu|gov|co\.uk|uk|com\.au|de|ae|io|co|biz|info|site|pro))\b", cleaned, re.IGNORECASE):
+                    dl = dom.lower()
+                    if any(g in dl for g in ("google.", "gstatic.", "ggpht.", "streetviewpixels", "schema.org", "w3.org")):
+                        continue
+                    if is_social_domain(dl) or is_directory_domain(dl):
+                        continue
+                    return f"https://{dl}", False, True
+                if full_panel and not has_add_web:
+                    return maps_url, False, True
+                return None, has_add_web, True
+        except Exception:
+            return None, False, False
 
     async def _test_domain(self, url: str) -> Tuple[bool, str, str]:
         """

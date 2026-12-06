@@ -5998,12 +5998,39 @@ function lead_clearbit_matches_business(string $bname, string $city, string $cat
     return false;
 }
 
+function lead_parse_gmaps_overview_screen(string $md_text): array {
+    $parts = preg_split('/\n##\s*(?:Photos|Review summary|Reviews)\b/i', $md_text, 2);
+    $overview = $parts[0] ?? $md_text;
+    $has_full_panel = (stripos($overview, 'Directions') !== false || stripos($overview, 'Overview') !== false || stripos($overview, 'Suggest an edit') !== false);
+    $has_add_website = (bool)preg_match('/(?:Add website|Website hinzuf(?:ü|u)gen|إضافة موقع إلكتروني)/iu', $overview);
+
+    // Strip markdown image tags and Google-owned map/static URLs before scanning for website domains
+    $cleaned = preg_replace('/!\[[^\]]*\]\([^)]*\)/', ' ', $overview);
+    $cleaned = preg_replace('/https?:\/\/(?:www\.|maps\.|lh\d\.|streetviewpixels-pa\.|gstatic\.)[^\s)\]]+/i', ' ', $cleaned);
+
+    $found_dom = null;
+    if (preg_match_all('/\b([a-z0-9](?:[a-z0-9-]{1,40}\.)+(?:com|net|org|edu|gov|co\.uk|uk|com\.au|de|ae|io|co|biz|info|site|pro))\b/i', $cleaned, $dm)) {
+        foreach ($dm[1] as $d) {
+            $dl = strtolower($d);
+            if (strpos($dl, 'google.') !== false || strpos($dl, 'gstatic.') !== false || strpos($dl, 'ggpht.') !== false || strpos($dl, 'streetviewpixels') !== false || strpos($dl, 'schema.org') !== false || strpos($dl, 'w3.org') !== false) {
+                continue;
+            }
+            if (lead_is_social_url($dl) || lead_is_directory_url($dl)) {
+                continue;
+            }
+            $found_dom = 'https://' . $dl;
+            break;
+        }
+    }
+    return [$found_dom, $has_add_website, $has_full_panel];
+}
+
 /**
- * Single-wave concurrent curl_multi check across Clearbit + top domain slugs + Yahoo Search
- * Runs in ~1.5-2.5s total with zero sequential checkdnsrr() blocking or dead DDG waits.
+ * Single-wave concurrent curl_multi check across Google Maps Profile Details + Profile Screen Overview + Clearbit + top domain slugs + Yahoo Search
+ * Runs in ~2.5-3.5s total with zero sequential waits.
  */
-function lead_parallel_verify_signals(PDO $db, string $name, string $city, string $cc, string $cat_name, ?string $phone): array {
-    if (!function_exists('curl_multi_init')) return [null, false, []];
+function lead_parallel_verify_signals(PDO $db, string $name, string $city, string $cc, string $cat_name, ?string $phone, ?string $place_id = null, ?string $maps_url = null, ?string $address = null): array {
+    if (!function_exists('curl_multi_init')) return [null, false, [], false, false];
 
     $cands = lead_generate_domain_candidates($name, $city, $cc);
     $tokens = lead_business_tokens($name, $city);
@@ -6011,12 +6038,51 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
     $has_distinct_brand = !empty($tokens['brand']);
     $phone_digits = substr(preg_replace('/\D/', '', (string)$phone), -7);
     $city_l = strtolower(trim($city));
+    $street_num = '';
+    if ($address && preg_match('/^\s*(\d{2,6})\b/', (string)$address, $sm)) {
+        $street_num = $sm[1];
+    }
+    $niche_stems = array_values(array_filter(array_map(fn($w) => substr($w, 0, min(5, strlen($w))), preg_split('/\s+/', preg_replace('/[^a-z0-9\s]/', ' ', strtolower($cat_name)))), fn($s) => strlen($s) >= 4 && !in_array($s, ['compa', 'servi', 'agenc', 'studi', 'shops', 'clini'], true)));
+    if (stripos($cat_name, 'dental') !== false || stripos($cat_name, 'clinic') !== false || stripos($name, 'clinic') !== false) {
+        $niche_stems = array_merge($niche_stems, ['dental', 'medic', 'health', 'patient', 'doctor']);
+    }
 
     $mh = curl_multi_init();
     $handles = [];
     $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-    // 1. Domain candidates (HTTPS parallel without slow sequential checkdnsrr)
+    // 1. Direct Google Places Profile Details check (GET /v1/places/{id})
+    $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
+    $pid_str = trim((string)$place_id);
+    if ($gmaps_key !== '' && $pid_str !== '' && strpos($pid_str, 'osm_') !== 0 && strpos($pid_str, 'dir_') !== 0 && strpos($pid_str, 'fb_') !== 0 && strpos($pid_str, 'gmap_') !== 0) {
+        $ch_pd = curl_init("https://places.googleapis.com/v1/places/" . rawurlencode($pid_str));
+        curl_setopt_array($ch_pd, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 1200,
+            CURLOPT_TIMEOUT_MS => 2500,
+            CURLOPT_HTTPHEADER => ["X-Goog-Api-Key: " . $gmaps_key, "X-Goog-FieldMask: id,websiteUri,googleMapsUri"]
+        ]);
+        curl_multi_add_handle($mh, $ch_pd);
+        $handles[] = ['kind' => 'place_details', 'ch' => $ch_pd, 'meta' => null];
+    }
+
+    // 2. Live Google Maps Profile Screen Reader (reads Overview panel for Website section vs 'Add website')
+    $murl = trim((string)$maps_url);
+    if ($murl !== '' && stripos($murl, '/maps/search/') === false) {
+        $ch_gm = curl_init("https://r.jina.ai/" . $murl);
+        curl_setopt_array($ch_gm, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 1500,
+            CURLOPT_TIMEOUT_MS => 3200,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_HTTPHEADER => ["User-Agent: $ua", "Accept: text/plain,text/markdown"]
+        ]);
+        curl_multi_add_handle($mh, $ch_gm);
+        $handles[] = ['kind' => 'gmaps_screen', 'ch' => $ch_gm, 'meta' => null];
+    }
+
+    // 3. Domain candidates (HTTPS parallel without slow sequential checkdnsrr)
     foreach ($cands as $idx => $c) {
         $ch = curl_init('https://' . $c['domain']);
         curl_setopt_array($ch, [
@@ -6034,7 +6100,7 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
         $handles[] = ['kind' => 'domain', 'ch' => $ch, 'meta' => $c];
     }
 
-    // 2. Clearbit company autocomplete JSON API (instant ~150ms company->domain lookup)
+    // 4. Clearbit company autocomplete JSON API (instant ~150ms company->domain lookup)
     $cb_q = trim(preg_replace('/\b(llc|inc|ltd|gmbh|co|corp|company)\b/i', '', $name));
     $ch_cb = curl_init('https://autocomplete.clearbit.com/v1/companies/suggest?query=' . rawurlencode($cb_q));
     curl_setopt_array($ch_cb, [
@@ -6047,7 +6113,7 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
     curl_multi_add_handle($mh, $ch_cb);
     $handles[] = ['kind' => 'clearbit', 'ch' => $ch_cb, 'meta' => null];
 
-    // 3. Yahoo Search (runs concurrently in same wave -> 0s extra latency!)
+    // 5. Yahoo Search (runs concurrently in same wave -> 0s extra latency!)
     $ch_yh = curl_init("https://search.yahoo.com/search?p=" . rawurlencode(trim("$name $city")));
     curl_setopt_array($ch_yh, [
         CURLOPT_RETURNTRANSFER => true,
@@ -6064,7 +6130,7 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
     $wave_start = microtime(true);
     do {
         $mrc = curl_multi_exec($mh, $running);
-        if (microtime(true) - $wave_start > 3.2) {
+        if (microtime(true) - $wave_start > 3.5) {
             break;
         }
         if ($running > 0) {
@@ -6075,6 +6141,9 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
     $found_url = null;
     $search_ok = false;
     $search_urls = [];
+    $screen_responded = false;
+    $screen_confirmed_no_web = false;
+    $screen_has_full_panel = false;
 
     foreach ($handles as $h) {
         $ch = $h['ch'];
@@ -6085,7 +6154,23 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
         curl_multi_remove_handle($mh, $ch);
         curl_close($ch);
 
-        if ($kind === 'clearbit' && $code === 200 && $body !== '') {
+        if ($kind === 'place_details' && $code === 200 && $body !== '') {
+            $pd = json_decode($body, true);
+            $pw = trim((string)($pd['websiteUri'] ?? ''));
+            if ($pw !== '' && !lead_is_social_url($pw) && !lead_is_directory_url($pw) && $found_url === null) {
+                $found_url = $pw;
+            }
+        } elseif ($kind === 'gmaps_screen' && $code === 200 && strlen($body) > 400) {
+            $screen_responded = true;
+            [$scr_dom, $has_add_web, $full_panel] = lead_parse_gmaps_overview_screen($body);
+            if ($full_panel) $screen_has_full_panel = true;
+            if ($has_add_web) {
+                $screen_confirmed_no_web = true;
+            }
+            if ($scr_dom !== null && $found_url === null) {
+                $found_url = $scr_dom;
+            }
+        } elseif ($kind === 'clearbit' && $code === 200 && $body !== '') {
             $cb_items = json_decode($body, true);
             if (is_array($cb_items)) {
                 $search_ok = true;
@@ -6126,18 +6211,22 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
             if ($code >= 200 && $code < 400) {
                 $body_digits = preg_replace('/\D/', '', $lower);
                 $phone_hit = (strlen($phone_digits) === 7 && strpos($body_digits, $phone_digits) !== false);
+                $street_hit = ($street_num !== '' && preg_match('/\b' . preg_quote($street_num, '/') . '\b/', $lower));
 
                 $brand_hits = 0;
                 foreach ($brand_words as $bw) {
                     if (strlen($bw) >= 4 && strpos($lower, $bw) !== false) $brand_hits++;
                 }
-                $word_hits = 0;
-                foreach ($tokens['all'] as $aw) {
-                    if (strlen($aw) >= 4 && strpos($lower, $aw) !== false) $word_hits++;
+                $niche_hit = empty($niche_stems);
+                foreach ($niche_stems as $ns) {
+                    if (strpos($lower, $ns) !== false) {
+                        $niche_hit = true;
+                        break;
+                    }
                 }
                 $city_hit = ($city_l !== '' && strlen($city_l) >= 3 && strpos($lower, $city_l) !== false);
 
-                if ($phone_hit || ($has_distinct_brand && $brand_hits >= 1 && ($city_hit || $word_hits >= 2))) {
+                if ($phone_hit || ($street_hit && $city_hit && $brand_hits >= 1) || ($has_distinct_brand && $brand_hits >= 1 && $city_hit && $niche_hit)) {
                     $found_url = $eff ?: ('https://' . $meta['domain']);
                 }
             } elseif ($code === 403 || $code === 503) {
@@ -6153,7 +6242,10 @@ function lead_parallel_verify_signals(PDO $db, string $name, string $city, strin
         }
     }
     curl_multi_close($mh);
-    return [$found_url, $search_ok, $search_urls];
+    if ($found_url === null && $screen_has_full_panel && !$screen_confirmed_no_web) {
+        $found_url = trim((string)$maps_url) ?: 'https://maps.google.com';
+    }
+    return [$found_url, $search_ok, $search_urls, $screen_confirmed_no_web, $screen_responded];
 }
 
 function lead_resolve_redirect_url(string $url): array {
@@ -6405,10 +6497,12 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
-    // 3. Single-wave parallel DNS/HTTP domain probe + Clearbit company lookup + Yahoo Search (~2.5s total)
-    [$parallel_site, $search_ok, $search_urls] = lead_parallel_verify_signals($db, $bname, $city, $cc, $cat_name, $phone);
+    // 3. Single-wave parallel Google Places Profile Details + Profile Screen Overview + DNS/HTTP domain probe + Clearbit + Yahoo (~3s)
+    [$parallel_site, $search_ok, $search_urls, $screen_no_web, $screen_responded] = lead_parallel_verify_signals(
+        $db, $bname, $city, $cc, $cat_name, $phone, $p['place_id'] ?? null, $p['maps_url'] ?? null, $p['address'] ?? null
+    );
     if ($parallel_site !== null) {
-        return ['WEBSITE_FOUND', $parallel_site, $fb, $ig, $li, "Verified active official website via parallel domain & Clearbit check: $parallel_site", 'CONFIRMED_ACTIVE_WEBSITE'];
+        return ['WEBSITE_FOUND', $parallel_site, $fb, $ig, $li, "Google Maps profile screen / domain check confirmed website section ($parallel_site).", 'CONFIRMED_ACTIVE_WEBSITE'];
     }
 
     foreach ($search_urls as $sr) {
@@ -6468,9 +6562,13 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
-    // 5. Strict verification guard for OSM candidates when search verification was unavailable
-    if (($p['source'] ?? '') === 'osm' && $strictness === 'strict' && !$search_ok && $raw_web === '') {
-        return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks website tag and search confirmation could not verify absence.", 'UNCERTAIN'];
+    // 5. Strict Google Maps profile screen guard:
+    // If profile screen responded WITHOUT showing 'Add website', OR OSM lacks confirmation -> do not save as NO_WEBSITE!
+    if ($screen_responded && !$screen_no_web) {
+        return ['UNCERTAIN', null, $fb, $ig, $li, "Google Maps profile screen did not confirm 'Add website' prompt. Classified as UNCERTAIN.", 'UNCERTAIN'];
+    }
+    if (($p['source'] ?? '') === 'osm' && $strictness === 'strict' && !$search_ok && !$screen_no_web && $raw_web === '') {
+        return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks website tag and Google Maps screen/search could not verify absence.", 'UNCERTAIN'];
     }
 
     if ($listed_social || $fb || $ig || $li) {
@@ -7008,7 +7106,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $next_page_token = trim((string)($data['nextPageToken'] ?? ''));
         }
         if ($used_google_places) {
-            lead_add_log($db, $job_id, 'INFO', "Google Places (New) returned " . count($raw_places) . " listings for '$query_str'. Filtering website-owners...");
+            lead_add_log($db, $job_id, 'INFO', "Google Maps returned " . count($raw_places) . " businesses for '$query_str' (with & without websites). Entering profiles to read Website section...");
         }
     }
 
