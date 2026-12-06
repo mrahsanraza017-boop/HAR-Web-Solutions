@@ -138,6 +138,32 @@ export default function HighPriority({ onSelectProspect }) {
                   </p>
                 </div>
 
+                {/* Exact Google Maps Profile URL Strip */}
+                {b.google_maps_url && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800"
+                  >
+                    <a
+                      href={b.google_maps_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-mono text-sky-400 hover:text-sky-300 hover:underline truncate"
+                      title={b.google_maps_url}
+                    >
+                      {b.google_maps_url}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(b.google_maps_url, 'Google Maps link')}
+                      className="p-1 text-slate-400 hover:text-white rounded shrink-0 cursor-pointer"
+                      title="Copy exact Google Maps URL"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+
                 {/* Contact Row */}
                 <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
                   <div className="flex items-center gap-3">

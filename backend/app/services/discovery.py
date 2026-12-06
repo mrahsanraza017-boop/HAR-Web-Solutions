@@ -528,7 +528,9 @@ class GoogleMapsDiscoveryEngine:
                         loc = place.get("location") or {}
                         phone = place.get("internationalPhoneNumber") or place.get("nationalPhoneNumber")
                         website_uri = place.get("websiteUri")
-                        maps_url = place.get("googleMapsUri") or (f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else None)
+                        raw_maps_url = place.get("googleMapsUri") or (f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else None)
+                        cid_match = re.search(r"[?&]cid=(\d+)", raw_maps_url or "", re.IGNORECASE)
+                        maps_url = f"https://maps.google.com/?cid={cid_match.group(1)}" if cid_match else raw_maps_url
                         businesses.append({
                             "place_id": place_id,
                             "name": name,

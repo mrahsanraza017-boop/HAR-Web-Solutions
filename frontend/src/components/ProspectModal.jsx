@@ -202,11 +202,11 @@ export default function ProspectModal({ prospect, onClose }) {
               )}
             </div>
 
-            {/* Google Maps & Socials */}
-            <div className="p-3.5 rounded-2xl bg-slate-800/40 border border-slate-750 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {prospect.google_maps_url && (
-                  <div className="flex items-center gap-1">
+            {/* Exact Google Maps Profile Link & Socials */}
+            <div className="p-3.5 rounded-2xl bg-slate-800/40 border border-slate-750 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {prospect.google_maps_url && (
                     <a
                       href={prospect.google_maps_url}
                       target="_blank"
@@ -215,45 +215,58 @@ export default function ProspectModal({ prospect, onClose }) {
                       title={prospect.google_maps_url}
                     >
                       <ExternalLink className="w-3 h-3 text-emerald-400" />
-                      Google Maps Profile
+                      Open Google Maps Profile
                     </a>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(prospect.google_maps_url, 'Google Maps link')}
-                      className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700/50 cursor-pointer"
-                      title="Copy exact Google Maps URL"
+                  )}
+                  {prospect.facebook_url && (
+                    <a
+                      href={prospect.facebook_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 transition-colors"
+                      title="Facebook Page"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-                {prospect.facebook_url && (
-                  <a
-                    href={prospect.facebook_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 transition-colors"
-                    title="Facebook Page"
-                  >
-                    <Facebook className="w-3.5 h-3.5" />
-                  </a>
-                )}
-                {prospect.instagram_url && (
-                  <a
-                    href={prospect.instagram_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-xl bg-pink-500/10 hover:bg-pink-500/20 text-pink-400 transition-colors"
-                    title="Instagram Profile"
-                  >
-                    <Instagram className="w-3.5 h-3.5" />
-                  </a>
-                )}
+                      <Facebook className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  {prospect.instagram_url && (
+                    <a
+                      href={prospect.instagram_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-2 rounded-xl bg-pink-500/10 hover:bg-pink-500/20 text-pink-400 transition-colors"
+                      title="Instagram Profile"
+                    >
+                      <Instagram className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 text-xs text-amber-400 font-bold shrink-0">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  {prospect.rating} <span className="text-[10px] text-slate-400">({prospect.review_count})</span>
+                </div>
               </div>
-              <div className="flex items-center gap-1 text-xs text-amber-400 font-bold">
-                <Star className="w-3.5 h-3.5 fill-current" />
-                {prospect.rating} <span className="text-[10px] text-slate-400">({prospect.review_count})</span>
-              </div>
+              {prospect.google_maps_url && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <a
+                    href={prospect.google_maps_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-mono text-sky-400 hover:text-sky-300 hover:underline truncate"
+                    title={prospect.google_maps_url}
+                  >
+                    {prospect.google_maps_url}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(prospect.google_maps_url, 'Google Maps profile link')}
+                    className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 shrink-0 cursor-pointer"
+                    title="Copy exact Google Maps URL"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

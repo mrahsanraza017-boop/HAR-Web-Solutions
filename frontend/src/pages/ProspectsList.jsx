@@ -11,7 +11,8 @@ import {
   ArrowUpDown,
   RefreshCw,
   Trash2,
-  MessageSquare
+  MessageSquare,
+  Copy
 } from 'lucide-react';
 import { fetchProspects, getExportCsvUrl, getExportExcelUrl, clearAllProspects, verifyAndCleanProspects } from '../api';
 
@@ -319,6 +320,31 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                         </span>
                         <span className="text-slate-500">({b.review_count} reviews)</span>
                       </div>
+                      {b.google_maps_url && (
+                        <div className="flex items-center gap-1.5 mt-1 max-w-xs">
+                          <a
+                            href={b.google_maps_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-[10px] font-mono text-sky-400 hover:text-sky-300 hover:underline truncate"
+                            title={b.google_maps_url}
+                          >
+                            {b.google_maps_url}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigator.clipboard.writeText(b.google_maps_url);
+                            }}
+                            className="p-0.5 text-slate-400 hover:text-white rounded shrink-0 cursor-pointer"
+                            title="Copy exact Google Maps URL"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                     </td>
 
                     {/* Niche */}
@@ -387,17 +413,30 @@ export default function ProspectsList({ onSelectProspect, initialFilter = {} }) 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {b.google_maps_url && (
-                          <a
-                            href={b.google_maps_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition-colors"
-                            title="Open exact Google Maps profile"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            Maps
-                          </a>
+                          <>
+                            <a
+                              href={b.google_maps_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition-colors"
+                              title={b.google_maps_url}
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Maps
+                            </a>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard.writeText(b.google_maps_url);
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+                              title="Copy exact Google Maps link"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </>
                         )}
                         {b.phone && (
                           <button

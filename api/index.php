@@ -6233,19 +6233,22 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
-    // 2. If candidate came from OSM, cross-check Google Places API first (when key is configured)
-    if (($p['source'] ?? '') === 'osm') {
-        $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: ''));
+    // 2. If candidate came from OSM or lacks an exact CID/place_id Google Maps URL, cross-check Google Places API
+    $curr_maps = (string)($p['maps_url'] ?? '');
+    $needs_exact_maps = ($curr_maps === '' || stripos($curr_maps, '/maps/search/') !== false || stripos($curr_maps, '/?q=') !== false);
+    if (($p['source'] ?? '') === 'osm' || $needs_exact_maps) {
+        $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
         if ($gmaps_key !== '' && function_exists('curl_init')) {
+            $q_lookup = trim($bname . ' ' . (!empty($p['address']) ? $p['address'] : "$city $country_name"));
             $ch = curl_init("https://places.googleapis.com/v1/places:searchText");
             curl_setopt_array($ch, [
                 CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode(["textQuery" => "$bname $city $country_name", "maxResultCount" => 2]),
+                CURLOPT_POSTFIELDS => json_encode(["textQuery" => $q_lookup, "maxResultCount" => 2]),
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => 5,
                 CURLOPT_HTTPHEADER => [
                     "X-Goog-Api-Key: " . $gmaps_key,
-                    "X-Goog-FieldMask: places.displayName,places.websiteUri,places.googleMapsUri",
+                    "X-Goog-FieldMask: places.id,places.displayName,places.websiteUri,places.googleMapsUri",
                     "Content-Type: application/json"
                 ]
             ]);
@@ -6258,11 +6261,14 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
                     $gname = $gp['displayName']['text'] ?? '';
                     if ($gname === '') continue;
                     similar_text(strtolower($bname), strtolower($gname), $pct);
-                    if ($pct >= 65 || strpos(strtolower($gname), strtolower(explode(' ', $bname)[0])) !== false) {
-                        if (!empty($gp['googleMapsUri'])) $p['maps_url'] = $gp['googleMapsUri'];
+                    if ($pct >= 60 || strpos(strtolower($gname), strtolower(explode(' ', $bname)[0])) !== false) {
+                        if (!empty($gp['id'])) $p['place_id'] = $gp['id'];
+                        if (!empty($gp['googleMapsUri']) || !empty($gp['id'])) {
+                            $p['maps_url'] = lead_clean_google_maps_url($gp['googleMapsUri'] ?? null, $gp['id'] ?? null);
+                        }
                         $gw = trim((string)($gp['websiteUri'] ?? ''));
                         if ($gw !== '' && !lead_is_social_url($gw) && !lead_is_directory_url($gw)) {
-                            return ['WEBSITE_FOUND', $gw, null, null, null, "OSM candidate cross-checked on Google Places: lists official website $gw", 'CONFIRMED_ACTIVE_WEBSITE'];
+                            return ['WEBSITE_FOUND', $gw, null, null, null, "Cross-checked on Google Places: lists official website $gw", 'CONFIRMED_ACTIVE_WEBSITE'];
                         }
                         break;
                     }
@@ -6610,13 +6616,26 @@ function lead_call_ai(PDO $db, string $system_prompt, array $messages, int $max_
     return [false, $err ?: "AI API returned HTTP $code"];
 }
 
+function lead_clean_google_maps_url(?string $raw_url, ?string $place_id = null): ?string {
+    $u = trim((string)$raw_url);
+    if ($u !== '') {
+        if (preg_match('/[?&]cid=(\d+)/i', $u, $m)) {
+            return 'https://maps.google.com/?cid=' . $m[1];
+        }
+        return $u;
+    }
+    $pid = trim((string)$place_id);
+    if ($pid !== '' && strpos($pid, 'osm_') !== 0 && strpos($pid, 'photon_') !== 0 && strpos($pid, 'dir_') !== 0 && strpos($pid, 'fb_') !== 0 && strpos($pid, 'gmap_') !== 0) {
+        return 'https://www.google.com/maps/place/?q=place_id:' . rawurlencode($pid);
+    }
+    return null;
+}
+
 function lead_format_business_row(array $r, array $evidence_map = []): array {
     $id = (int)$r['id'];
     $pid = $r['place_id'] ?? null;
-    $gmaps_url = trim((string)($r['google_maps_url'] ?? ''));
-    if ($gmaps_url === '' && $pid && strpos($pid, 'osm_') !== 0 && strpos($pid, 'photon_') !== 0 && strpos($pid, 'dir_') !== 0 && strpos($pid, 'fb_') !== 0) {
-        $gmaps_url = 'https://www.google.com/maps/place/?q=place_id:' . rawurlencode($pid);
-    } elseif ($gmaps_url === '' && !empty($r['name'])) {
+    $gmaps_url = lead_clean_google_maps_url($r['google_maps_url'] ?? null, $pid);
+    if (!$gmaps_url && !empty($r['name'])) {
         $gmaps_url = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode(trim($r['name'] . ' ' . ($r['city'] ?? '')));
     }
     return [
@@ -6810,7 +6829,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
                         "longitude" => $pl['location']['longitude'] ?? null,
                         "phone" => $pl['internationalPhoneNumber'] ?? ($pl['nationalPhoneNumber'] ?? null),
                         "website" => $pl['websiteUri'] ?? null,
-                        "maps_url" => $pl['googleMapsUri'] ?? ($pid ? ("https://www.google.com/maps/place/?q=place_id:" . $pid) : null),
+                        "maps_url" => lead_clean_google_maps_url($pl['googleMapsUri'] ?? null, $pid),
                         "rating" => (float)($pl['rating'] ?? 0.0),
                         "review_count" => (int)($pl['userRatingCount'] ?? 0),
                         "operating_status" => ($pl['businessStatus'] ?? 'OPERATIONAL') === 'CLOSED_PERMANENTLY' ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL',
@@ -7029,12 +7048,15 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             :rat, :revs, :op, :wst, :strict, 1, :vts,
             :score, :tier, :qual, :sbrk, :osumm, :odoss, :ca, :ua
         )");
+        $clean_maps_url = lead_clean_google_maps_url($p['maps_url'] ?? null, $p['place_id'] ?? $pid);
+        $final_pid = $p['place_id'] ?? $pid;
+
         $ins->execute([
-            ':pid' => $pid, ':nm' => $bname, ':norm' => $norm, ':cid' => $cat_id, ':cname' => $n_meta['name'],
+            ':pid' => $final_pid, ':nm' => $bname, ':norm' => $norm, ':cid' => $cat_id, ':cname' => $n_meta['name'],
             ':addr' => $p['address'] ?? null, ':city' => $city, ':cc' => $cc, ':cname2' => $c_meta['name'],
             ':lat' => $p['latitude'], ':lng' => $p['longitude'], ':ph' => $p['phone'],
             ':pe164' => $phone_val['e164'], ':pval' => $phone_val['valid'] ? 1 : 0, ':pltype' => $phone_val['line_type'], ':wast' => $wa_status,
-            ':gurl' => $p['maps_url'], ':wurl' => $official_web, ':fb' => $fb, ':ig' => $ig, ':li' => $li,
+            ':gurl' => $clean_maps_url, ':wurl' => $official_web, ':fb' => $fb, ':ig' => $ig, ':li' => $li,
             ':rat' => (float)($p['rating'] ?? 0), ':revs' => (int)($p['review_count'] ?? 0), ':op' => $p['operating_status'] ?? 'OPERATIONAL',
             ':wst' => $w_status, ':strict' => $strictness, ':vts' => $now,
             ':score' => $score, ':tier' => $tier, ':qual' => $is_qual ? 1 : 0, ':sbrk' => json_encode($breakdown),
@@ -7042,10 +7064,10 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         ]);
         $biz_id = (int)$db->lastInsertId();
         $db->prepare("INSERT INTO verification_evidence (business_id, evidence_type, query_used, source_url, finding, verification_result, created_at) VALUES (:bid, :et, :q, :su, :f, :vr, :ca)")
-           ->execute([':bid' => $biz_id, ':et' => 'GOOGLE_MAPS_FIELD_ANALYSIS', ':q' => $query_str, ':su' => $p['maps_url'] ?: $raw_web, ':f' => $ev_finding, ':vr' => $ev_result, ':ca' => $now]);
+           ->execute([':bid' => $biz_id, ':et' => 'GOOGLE_MAPS_FIELD_ANALYSIS', ':q' => $query_str, ':su' => $clean_maps_url ?: $raw_web, ':f' => $ev_finding, ':vr' => $ev_result, ':ca' => $now]);
 
         if ($is_qual) {
-            lead_add_log($db, $job_id, 'SUCCESS', "Qualified lead: $bname ($city, $cc) — Score $score/100 ($w_status)");
+            lead_add_log($db, $job_id, 'SUCCESS', "Qualified lead: $bname ($city, $cc) — Score $score/100 ($w_status)" . ($clean_maps_url ? " | Maps: $clean_maps_url" : ""));
         }
     }
 
@@ -7238,18 +7260,23 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
 
         // Re-check Google Places by place_id if it looks like a Google Place ID
         $pid = (string)($r['place_id'] ?? '');
+        $resolved_maps_url = lead_clean_google_maps_url($r['google_maps_url'] ?? null, $pid);
+        $resolved_pid = $pid;
         if (!$has_website && $pid !== '' && strpos($pid, 'osm_') !== 0 && strpos($pid, 'dir_') !== 0 && strpos($pid, 'fb_') !== 0 && strpos($pid, 'gmap_') !== 0 && $gmaps_key !== '' && function_exists('curl_init')) {
             $ch = curl_init("https://places.googleapis.com/v1/places/" . rawurlencode($pid));
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => 4,
-                CURLOPT_HTTPHEADER => ["X-Goog-Api-Key: " . $gmaps_key, "X-Goog-FieldMask: id,websiteUri"]
+                CURLOPT_HTTPHEADER => ["X-Goog-Api-Key: " . $gmaps_key, "X-Goog-FieldMask: id,websiteUri,googleMapsUri"]
             ]);
             $resp = curl_exec($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
             if ($code === 200 && $resp) {
                 $gd = json_decode($resp, true);
+                if (!empty($gd['googleMapsUri']) || !empty($gd['id'])) {
+                    $resolved_maps_url = lead_clean_google_maps_url($gd['googleMapsUri'] ?? $resolved_maps_url, $gd['id'] ?? $pid);
+                }
                 $gw = trim((string)($gd['websiteUri'] ?? ''));
                 if ($gw !== '' && !lead_is_social_url($gw) && !lead_is_directory_url($gw)) {
                     $has_website = true;
@@ -7257,18 +7284,23 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
             }
         }
 
-        // Re-verify via domain probe & web search
+        // Re-verify via domain probe & web search (and resolve exact Google Maps profile URL if missing/generic)
         if (!$has_website) {
             $cand = [
+                'place_id' => $pid,
                 'name' => $r['name'] ?? '',
+                'address' => $r['address'] ?? '',
                 'website' => $existing_web,
                 'phone' => $r['phone'] ?? null,
-                'maps_url' => $r['google_maps_url'] ?? null,
+                'maps_url' => $resolved_maps_url,
                 'source' => (strpos($pid, 'osm_') === 0 ? 'osm' : 'google_places')
             ];
             [$vst] = lead_verify_candidate_website($db, $cand, (string)($r['city'] ?? ''), (string)($r['country_code'] ?? 'US'), (string)($r['country_name'] ?? ''), 'strict');
             if ($vst === 'WEBSITE_FOUND') {
                 $has_website = true;
+            } else {
+                if (!empty($cand['maps_url'])) $resolved_maps_url = lead_clean_google_maps_url($cand['maps_url'], $cand['place_id'] ?? $pid);
+                if (!empty($cand['place_id'])) $resolved_pid = (string)$cand['place_id'];
             }
         }
 
@@ -7276,6 +7308,9 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
             $db->prepare("DELETE FROM verification_evidence WHERE business_id = :id")->execute([':id' => $bid]);
             $db->prepare("DELETE FROM businesses WHERE id = :id")->execute([':id' => $bid]);
             $removed++;
+        } elseif ($resolved_maps_url && ($resolved_maps_url !== ($r['google_maps_url'] ?? '') || $resolved_pid !== $pid)) {
+            $db->prepare("UPDATE businesses SET google_maps_url = :gm, place_id = :pid WHERE id = :id")
+               ->execute([':gm' => $resolved_maps_url, ':pid' => $resolved_pid ?: $pid, ':id' => $bid]);
         }
     }
 
