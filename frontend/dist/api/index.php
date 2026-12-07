@@ -6562,13 +6562,12 @@ function lead_verify_candidate_website(PDO $db, array &$p, string $city, string 
         }
     }
 
-    // 5. Strict Google Maps profile screen guard:
-    // If profile screen responded WITHOUT showing 'Add website', OR OSM lacks confirmation -> do not save as NO_WEBSITE!
+    // 5. Flag UNCERTAIN when Google Maps profile screen contradicted absence or OSM lacked Google Maps confirmation
     if ($screen_responded && !$screen_no_web) {
         return ['UNCERTAIN', null, $fb, $ig, $li, "Google Maps profile screen did not confirm 'Add website' prompt. Classified as UNCERTAIN.", 'UNCERTAIN'];
     }
-    if (($p['source'] ?? '') === 'osm' && $strictness === 'strict' && !$search_ok && !$screen_no_web && $raw_web === '') {
-        return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks website tag and Google Maps screen/search could not verify absence.", 'UNCERTAIN'];
+    if (($p['source'] ?? '') === 'osm' && !$screen_no_web) {
+        return ['UNCERTAIN', null, $fb, $ig, $li, "OSM listing lacks Google Maps confirmation ('Add website' not verified). Flagged as UNCERTAIN.", 'UNCERTAIN'];
     }
 
     if ($listed_social || $fb || $ig || $li) {
@@ -7057,10 +7056,13 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
     $next_page_token = '';
 
     // 1A. Primary: Google Places API (New v1) — 1 page (20 places) per fast tick, continuing nextPageToken cleanly
+    $region_code = ($cc === 'UK') ? 'GB' : (($cc === 'UAE') ? 'AE' : $cc);
+    $detail_fetches = 0;
     if ($gmaps_key !== '' && function_exists('curl_init')) {
         $req_payload = [
             "textQuery" => $query_str,
-            "maxResultCount" => 20
+            "maxResultCount" => 20,
+            "regionCode" => $region_code
         ];
         if ($page_token !== '') {
             $req_payload["pageToken"] = $page_token;
@@ -7086,6 +7088,31 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $used_google_places = true;
             foreach ($data['places'] as $pl) {
                 $pid = $pl['id'] ?? null;
+                if ($pid && $detail_fetches < 5 && (empty($pl['googleMapsUri']) || empty($pl['formattedAddress']) || (empty($pl['internationalPhoneNumber']) && empty($pl['nationalPhoneNumber'])))) {
+                    $detail_fetches++;
+                    $ch_det = curl_init("https://places.googleapis.com/v1/places/" . rawurlencode($pid));
+                    curl_setopt_array($ch_det, [
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_TIMEOUT => 3,
+                        CURLOPT_HTTPHEADER => [
+                            "X-Goog-Api-Key: " . $gmaps_key,
+                            "X-Goog-FieldMask: id,displayName,formattedAddress,websiteUri,nationalPhoneNumber,internationalPhoneNumber,googleMapsUri,businessStatus,location,rating,userRatingCount"
+                        ]
+                    ]);
+                    $det_resp = curl_exec($ch_det);
+                    $det_code = (int)curl_getinfo($ch_det, CURLINFO_HTTP_CODE);
+                    curl_close($ch_det);
+                    if ($det_code === 200 && $det_resp) {
+                        $det_json = json_decode($det_resp, true);
+                        if (is_array($det_json)) {
+                            foreach (['displayName', 'formattedAddress', 'websiteUri', 'nationalPhoneNumber', 'internationalPhoneNumber', 'googleMapsUri', 'businessStatus', 'location'] as $fk) {
+                                if (empty($pl[$fk]) && !empty($det_json[$fk])) {
+                                    $pl[$fk] = $det_json[$fk];
+                                }
+                            }
+                        }
+                    }
+                }
                 $bname = $pl['displayName']['text'] ?? '';
                 if ($bname === '') continue;
                 $raw_places[] = [
@@ -7124,7 +7151,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
 
     // 1B. Legacy Google Places API fallback (only if New API failed/returned nothing)
     if (empty($raw_places) && $gmaps_key !== '' && function_exists('curl_init')) {
-        $url = "https://maps.googleapis.com/maps/api/place/textsearch/json?query=" . rawurlencode($query_str) . "&key=" . rawurlencode($gmaps_key);
+        $url = "https://maps.googleapis.com/maps/api/place/textsearch/json?query=" . rawurlencode($query_str) . "&region=" . rawurlencode(strtolower($region_code)) . "&key=" . rawurlencode($gmaps_key);
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6]);
         $resp = curl_exec($ch);
@@ -7134,26 +7161,32 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             $used_google_places = true;
             foreach (array_slice($data['results'], 0, 12) as $item) {
                 $pid = $item['place_id'] ?? null;
+                $bname = $item['name'] ?? '';
+                $addr = $item['formatted_address'] ?? "$city, {$c_meta['name']}";
                 $phone = null;
                 $website = null;
                 $maps_url = $pid ? ("https://www.google.com/maps/place/?q=place_id:" . $pid) : null;
+                $bstatus = $item['business_status'] ?? 'OPERATIONAL';
                 if ($pid) {
-                    $det_url = "https://maps.googleapis.com/maps/api/place/details/json?place_id=" . rawurlencode($pid) . "&fields=formatted_phone_number,international_phone_number,website,url&key=" . rawurlencode($gmaps_key);
+                    $det_url = "https://maps.googleapis.com/maps/api/place/details/json?place_id=" . rawurlencode($pid) . "&fields=place_id,name,formatted_address,formatted_phone_number,international_phone_number,website,url,business_status&key=" . rawurlencode($gmaps_key);
                     $ch2 = curl_init($det_url);
                     curl_setopt_array($ch2, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4]);
                     $det_resp = curl_exec($ch2);
                     curl_close($ch2);
                     $det = $det_resp ? json_decode($det_resp, true) : null;
                     if (!empty($det['result'])) {
+                        $bname = $det['result']['name'] ?? $bname;
+                        $addr = $det['result']['formatted_address'] ?? $addr;
                         $phone = $det['result']['international_phone_number'] ?? ($det['result']['formatted_phone_number'] ?? null);
                         $website = $det['result']['website'] ?? null;
-                        $maps_url = $det['result']['url'] ?? $maps_url;
+                        $maps_url = lead_clean_google_maps_url($det['result']['url'] ?? null, $pid) ?: $maps_url;
+                        $bstatus = $det['result']['business_status'] ?? $bstatus;
                     }
                 }
                 $raw_places[] = [
                     "place_id" => $pid,
-                    "name" => $item['name'] ?? '',
-                    "address" => $item['formatted_address'] ?? "$city, {$c_meta['name']}",
+                    "name" => $bname,
+                    "address" => $addr,
                     "latitude" => $item['geometry']['location']['lat'] ?? null,
                     "longitude" => $item['geometry']['location']['lng'] ?? null,
                     "phone" => $phone,
@@ -7161,7 +7194,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
                     "maps_url" => $maps_url,
                     "rating" => (float)($item['rating'] ?? 0.0),
                     "review_count" => (int)($item['user_ratings_total'] ?? 0),
-                    "operating_status" => $item['business_status'] ?? 'OPERATIONAL',
+                    "operating_status" => ($bstatus === 'CLOSED_PERMANENTLY') ? 'CLOSED_PERMANENTLY' : 'OPERATIONAL',
                     "source" => "google_places"
                 ];
             }
@@ -7271,15 +7304,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
 
         if ($w_status === 'WEBSITE_FOUND') {
             $web_found++;
-            lead_add_log($db, $job_id, 'INFO', "Filtered out '$bname' (website confirmed: $official_web).");
-            continue;
-        }
-        if ($w_status === 'UNCERTAIN') {
-            $uncert++;
-            continue;
-        }
-        if (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY') {
-            $uncert++;
+            lead_add_log($db, $job_id, 'INFO', "Excluded '$bname' (listed official website: $official_web).");
             continue;
         }
 
@@ -7294,21 +7319,31 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             (int)($p['review_count'] ?? 0),
             $cat_id
         );
-        if ($score < $min_score) {
+
+        // Separately flag uncertain records (or social-only when disabled) instead of mixing into qualified leads
+        $is_uncertain_flag = ($w_status === 'UNCERTAIN' || (!$include_social && $w_status === 'SOCIAL_MEDIA_ONLY'));
+        if ($is_uncertain_flag) {
+            $is_qual = false;
+            $is_verified_flag = 0;
             $uncert++;
-            continue;
+        } else {
+            $is_qual = ($is_qual && $score >= $min_score);
+            $is_verified_flag = 1;
+            if ($w_status === 'NO_WEBSITE') {
+                $no_web++;
+            } elseif ($w_status === 'SOCIAL_MEDIA_ONLY') {
+                $soc_only++;
+            }
         }
 
-        if ($w_status === 'NO_WEBSITE') {
-            $no_web++;
-        } elseif ($w_status === 'SOCIAL_MEDIA_ONLY') {
-            $soc_only++;
+        $opp_summary = null;
+        $opp_dossier = null;
+        if (in_array($w_status, ['NO_WEBSITE', 'SOCIAL_MEDIA_ONLY'], true)) {
+            [$opp_summary, $opp_dossier] = lead_build_opportunity_dossier([
+                'name' => $bname, 'city' => $city, 'category_id' => $cat_id,
+                'category_name' => $n_meta['name'], 'rating' => $p['rating'] ?? 0, 'review_count' => $p['review_count'] ?? 0
+            ]);
         }
-
-        [$opp_summary, $opp_dossier] = lead_build_opportunity_dossier([
-            'name' => $bname, 'city' => $city, 'category_id' => $cat_id,
-            'category_name' => $n_meta['name'], 'rating' => $p['rating'] ?? 0, 'review_count' => $p['review_count'] ?? 0
-        ]);
 
         $phone_val = lead_validate_phone($p['phone'] ?? null, $cc);
         $wa_status = $phone_val['valid'] ? ($phone_val['line_type'] === 'FIXED_LINE' ? 'LANDLINE_FIXED' : 'WHATSAPP_VERIFIED') : 'UNVERIFIED';
@@ -7323,7 +7358,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             :pid, :nm, :norm, :cid, :cname, :addr, :city, :cc, :cname2,
             :lat, :lng, :ph, :pe164, :pval, :pltype, :wast,
             :gurl, :wurl, :fb, :ig, :li,
-            :rat, :revs, :op, :wst, :strict, 1, :vts,
+            :rat, :revs, :op, :wst, :strict, :iver, :vts,
             :score, :tier, :qual, :sbrk, :osumm, :odoss, :ca, :ua
         )");
         $clean_maps_url = lead_clean_google_maps_url($p['maps_url'] ?? null, $p['place_id'] ?? $pid);
@@ -7336,7 +7371,7 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
             ':pe164' => $phone_val['e164'], ':pval' => $phone_val['valid'] ? 1 : 0, ':pltype' => $phone_val['line_type'], ':wast' => $wa_status,
             ':gurl' => $clean_maps_url, ':wurl' => $official_web, ':fb' => $fb, ':ig' => $ig, ':li' => $li,
             ':rat' => (float)($p['rating'] ?? 0), ':revs' => (int)($p['review_count'] ?? 0), ':op' => $p['operating_status'] ?? 'OPERATIONAL',
-            ':wst' => $w_status, ':strict' => $strictness, ':vts' => $now,
+            ':wst' => $w_status, ':strict' => $strictness, ':iver' => $is_verified_flag, ':vts' => $now,
             ':score' => $score, ':tier' => $tier, ':qual' => $is_qual ? 1 : 0, ':sbrk' => json_encode($breakdown),
             ':osumm' => $opp_summary, ':odoss' => $opp_dossier, ':ca' => $now, ':ua' => $now
         ]);
@@ -7344,7 +7379,9 @@ function lead_run_discovery_step(PDO $db, int $job_id, array $config): void {
         $db->prepare("INSERT INTO verification_evidence (business_id, evidence_type, query_used, source_url, finding, verification_result, created_at) VALUES (:bid, :et, :q, :su, :f, :vr, :ca)")
            ->execute([':bid' => $biz_id, ':et' => 'GOOGLE_MAPS_FIELD_ANALYSIS', ':q' => $query_str, ':su' => $clean_maps_url ?: $raw_web, ':f' => $ev_finding, ':vr' => $ev_result, ':ca' => $now]);
 
-        if ($is_qual) {
+        if ($w_status === 'UNCERTAIN') {
+            lead_add_log($db, $job_id, 'WARNING', "⚠️ FLAGGED UNCERTAIN: '$bname' ($city, $cc) saved separately for manual review" . ($clean_maps_url ? " | Maps: $clean_maps_url" : ""));
+        } elseif ($is_qual) {
             lead_add_log($db, $job_id, 'SUCCESS', "Qualified lead: $bname ($city, $cc) — Score $score/100 ($w_status)" . ($clean_maps_url ? " | Maps: $clean_maps_url" : ""));
         }
     }
@@ -7372,7 +7409,7 @@ function lead_build_xlsx_bytes(array $rows): ?string {
     $headers = [
         'ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier',
         'Website Status', 'Phone', 'Phone (E.164)', 'WhatsApp Status', 'Email',
-        'Rating', 'Reviews', 'Address', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary'
+        'Rating', 'Reviews', 'Address', 'Google Place ID', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary'
     ];
 
     $sheet_rows = [$headers];
@@ -7393,6 +7430,7 @@ function lead_build_xlsx_bytes(array $rows): ?string {
             (string)($b['rating'] ?? '0'),
             (string)($b['review_count'] ?? '0'),
             (string)($b['address'] ?? ''),
+            (string)($b['place_id'] ?? ''),
             (string)($b['google_maps_url'] ?? ''),
             (string)($b['facebook_url'] ?? ''),
             (string)($b['instagram_url'] ?? ''),
@@ -7525,6 +7563,7 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
     $rows = $db->query("SELECT * FROM businesses ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     $checked = 0;
     $removed = 0;
+    $flagged_uncertain = 0;
     $gmaps_key = trim((string)(get_sys_config($db, 'google_maps_api_key', '') ?: get_environment_config('GOOGLE_MAPS_API_KEY') ?: 'AIzaSyB8wl8yqPF8vsWENENLDaCCADqtCm0qeiI'));
     $deadline = microtime(true) + 25.0;
 
@@ -7534,6 +7573,7 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
         $bid = (int)$r['id'];
         $existing_web = trim((string)($r['website_url'] ?? ''));
         $has_website = false;
+        $vst = null;
 
         if ($existing_web !== '' && !lead_is_social_url($existing_web) && !lead_is_directory_url($existing_web)) {
             $has_website = true;
@@ -7589,6 +7629,10 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
             $db->prepare("DELETE FROM verification_evidence WHERE business_id = :id")->execute([':id' => $bid]);
             $db->prepare("DELETE FROM businesses WHERE id = :id")->execute([':id' => $bid]);
             $removed++;
+        } elseif ($vst === 'UNCERTAIN') {
+            $db->prepare("UPDATE businesses SET website_status = 'UNCERTAIN', is_qualified = 0, is_verified = 0, google_maps_url = COALESCE(:gm, google_maps_url), place_id = COALESCE(:pid, place_id) WHERE id = :id")
+               ->execute([':gm' => $resolved_maps_url ?: null, ':pid' => $resolved_pid ?: null, ':id' => $bid]);
+            $flagged_uncertain++;
         } elseif ($resolved_maps_url && ($resolved_maps_url !== ($r['google_maps_url'] ?? '') || $resolved_pid !== $pid)) {
             $db->prepare("UPDATE businesses SET google_maps_url = :gm, place_id = :pid WHERE id = :id")
                ->execute([':gm' => $resolved_maps_url, ':pid' => $resolved_pid ?: $pid, ':id' => $bid]);
@@ -7610,8 +7654,9 @@ if ($sub_path === 'prospects/verify-cleanup' && $method === 'POST') {
         "status" => "success",
         "checked" => $checked,
         "removed" => $removed,
+        "flagged_uncertain" => $flagged_uncertain,
         "remaining" => $remaining,
-        "message" => "Re-verified $checked prospects: removed $removed businesses that already have websites."
+        "message" => "Re-verified $checked prospects: excluded $removed with websites, flagged $flagged_uncertain uncertain."
     ]);
     exit;
 }
@@ -7919,14 +7964,14 @@ if ($sub_path === 'export/csv' && $method === 'GET') {
     header('Content-Disposition: attachment; filename=' . $fname);
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier', 'Website Status', 'Phone', 'Phone E.164', 'WhatsApp Status', 'Email', 'Rating', 'Reviews', 'Address', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary']);
+    fputcsv($out, ['ID', 'Business Name', 'Niche', 'City', 'Country', 'Lead Score', 'Tier', 'Website Status', 'Phone', 'Phone E.164', 'WhatsApp Status', 'Email', 'Rating', 'Reviews', 'Address', 'Google Place ID', 'Google Maps URL', 'Facebook', 'Instagram', 'Opportunity Summary']);
     foreach ($rows as $b) {
         fputcsv($out, [
             $b['id'], $b['name'], $b['category_name'], $b['city'], $b['country_name'],
             $b['lead_score'], $b['qualification_tier'], $b['website_status'],
             $b['phone'] ?? '', $b['phone_e164'] ?? '', $b['whatsapp_status'] ?? 'UNVERIFIED',
             $b['email'] ?? '', $b['rating'] ?? 0, $b['review_count'] ?? 0,
-            $b['address'] ?? '', $b['google_maps_url'] ?? '', $b['facebook_url'] ?? '',
+            $b['address'] ?? '', $b['place_id'] ?? '', $b['google_maps_url'] ?? '', $b['facebook_url'] ?? '',
             $b['instagram_url'] ?? '', $b['opportunity_summary'] ?? ''
         ]);
     }
