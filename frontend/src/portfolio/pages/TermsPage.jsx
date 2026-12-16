@@ -15,7 +15,7 @@ export default function TermsPage({ onNavigate }) {
               Home
             </a>
             <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-            <span className="text-orange-400 font-semibold">Terms &amp; Privacy</span>
+            <span className="text-orange-400 font-semibold">Terms of Service</span>
           </nav>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-semibold uppercase tracking-wider mb-4">
@@ -23,10 +23,10 @@ export default function TermsPage({ onNavigate }) {
             <span>Legal &amp; Compliance</span>
           </div>
           <h1 className="text-4xl font-black text-white tracking-tight">
-            Terms of Service &amp; Privacy Policy
+            Terms of Service
           </h1>
           <p className="text-xs text-slate-400 mt-2">
-            HAR Web Solutions &bull; Founded by Hafiz Ahmad Raza &bull; Last updated November 2026
+            HAR Web Solutions &bull; Founded by Hafiz Ahmad Raza &bull; Last updated March 2026
           </p>
         </div>
       </section>
@@ -45,10 +45,11 @@ export default function TermsPage({ onNavigate }) {
         <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-3">
           <h2 className="text-base font-bold text-white flex items-center gap-2">
             <Lock className="w-4 h-4 text-orange-400" />
-            2. Privacy &amp; Data Protection
+            2. Client Responsibilities &amp; Data
           </h2>
           <p>
-            Information submitted via contact forms, strategy call bookings, or chat support (such as name, email, phone number, and project requirements) is used solely to deliver requested consultations and services. We do not sell or rent client data to third parties.
+            Clients are responsible for providing accurate project requirements and for the legality of materials they supply. Information submitted through this website is handled according to our{' '}
+            <button onClick={() => onNavigate('privacy')} className="text-blue-400 hover:underline cursor-pointer">Privacy Policy</button>.
           </p>
         </div>
 

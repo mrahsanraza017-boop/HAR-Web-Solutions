@@ -13,6 +13,7 @@ import ClientPortalPage from './pages/ClientPortalPage';
 import BookingPage from './pages/BookingPage';
 import ContactPage from './pages/ContactPage';
 import TermsPage from './pages/TermsPage';
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 
 export default function PortfolioPage({ onOpenAdmin }) {
   // Theme state: 'dark' | 'light'
@@ -38,7 +39,7 @@ export default function PortfolioPage({ onOpenAdmin }) {
 
   // Parse initial page from window.location.hash (e.g. #/services) or pathname (e.g. /services, /terms)
   const getPageFromLocation = () => {
-    const validPages = ['home', 'services', 'projects', 'reviews', 'about', 'portal', 'book', 'contact', 'terms'];
+    const validPages = ['home', 'services', 'projects', 'reviews', 'about', 'portal', 'book', 'contact', 'terms', 'privacy'];
     const hash = window.location.hash;
     if (hash.startsWith('#/')) {
       const route = hash.replace('#/', '').split('?')[0].replace(/\/+$/, '');
@@ -130,6 +131,12 @@ export default function PortfolioPage({ onOpenAdmin }) {
       case 'terms':
         return (
           <TermsPage
+            onNavigate={handleNavigate}
+          />
+        );
+      case 'privacy':
+        return (
+          <PrivacyPolicyPage
             onNavigate={handleNavigate}
           />
         );

@@ -109,8 +109,7 @@ export default function PortfolioFooter({ onOpenAdmin, onNavigate }) {
               </li>
               <li>
                 <button onClick={() => onNavigate('services')} className="hover:text-blue-300 cursor-pointer">
-                  Groq AI Sales Chatbots
-                  AI Calling Voice Systems
+                  AI Chatbots &amp; Automation
                 </button>
               </li>
               <li>
@@ -134,24 +133,17 @@ export default function PortfolioFooter({ onOpenAdmin, onNavigate }) {
             </ul>
           </div>
 
-          {/* Column: Control Room */}
+          {/* Column: Legal */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">System & Portal</h4>
-            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
-              <span className="text-[10px] font-mono text-orange-400 block font-bold">
-                ENTERPRISE CONTROL
-              </span>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Manage lead research swarms, WhatsApp outreach, and website CMS in real time.
-              </p>
-              <button
-                onClick={onOpenAdmin}
-                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:opacity-90 text-slate-950 font-black text-xs shadow-md shadow-orange-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5 fill-slate-950" />
-                <span>Admin Console</span>
-              </button>
-            </div>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Legal</h4>
+            <ul className="space-y-2 text-xs">
+              <li><button onClick={() => onNavigate('privacy')} className="hover:text-blue-300 cursor-pointer">Privacy Policy</button></li>
+              <li><button onClick={() => onNavigate('terms')} className="hover:text-blue-300 cursor-pointer">Terms of Service</button></li>
+              <li><button onClick={() => onNavigate('contact')} className="hover:text-blue-300 cursor-pointer">Data &amp; Support Requests</button></li>
+            </ul>
+            <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+              We only collect information you submit to respond to inquiries, bookings, and service requests.
+            </p>
           </div>
 
         </div>
