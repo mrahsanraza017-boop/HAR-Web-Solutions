@@ -1,4 +1,4 @@
-<IfModule mod_rewrite.c>
+﻿<IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
 
@@ -37,7 +37,7 @@
   RewriteRule ^index\.html$ - [L]
 
   # 7. Rewrite ONLY valid React client routes to index.html (unknown paths fall through to real 404)
-  RewriteRule ^(services|projects|reviews|about|portal|book|contact|terms|admin(/.*)?|preview(/.*)?)/?$ index.html [L,NC]
+  RewriteRule ^(services|projects|reviews|about|portal|book|contact|terms|privacy|admin(/.*)?|preview(/.*)?)/?$ index.html [L,NC]
 </IfModule>
 
 # Prevent directory browsing

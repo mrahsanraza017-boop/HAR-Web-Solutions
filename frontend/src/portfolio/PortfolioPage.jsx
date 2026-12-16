@@ -37,14 +37,9 @@ export default function PortfolioPage({ onOpenAdmin }) {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  // Parse initial page from window.location.hash (e.g. #/services) or pathname (e.g. /services, /terms)
+  // Parse initial page from pathname (e.g. /services, /privacy)
   const getPageFromLocation = () => {
     const validPages = ['home', 'services', 'projects', 'reviews', 'about', 'portal', 'book', 'contact', 'terms', 'privacy'];
-    const hash = window.location.hash;
-    if (hash.startsWith('#/')) {
-      const route = hash.replace('#/', '').split('?')[0].replace(/\/+$/, '');
-      if (validPages.includes(route)) return route;
-    }
     const pathRoute = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
     if (validPages.includes(pathRoute)) return pathRoute;
     return 'home';
@@ -55,24 +50,21 @@ export default function PortfolioPage({ onOpenAdmin }) {
 
   useEffect(() => {
     const handleLocationChange = () => {
-      const page = getPageFromLocation();
-      setCurrentPage(page);
+      setCurrentPage(getPageFromLocation());
     };
 
-    window.addEventListener('hashchange', handleLocationChange);
     window.addEventListener('popstate', handleLocationChange);
     return () => {
-      window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('popstate', handleLocationChange);
     };
   }, []);
 
   const handleNavigate = (pageId) => {
     setCurrentPage(pageId);
-    if (window.location.pathname !== '/' && window.location.pathname !== '/index.html') {
-      window.history.replaceState(null, '', '/');
+    const nextPath = pageId === 'home' ? '/' : `/${pageId}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
     }
-    window.location.hash = `#/${pageId}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
